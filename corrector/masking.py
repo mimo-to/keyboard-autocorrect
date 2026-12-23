@@ -20,6 +20,7 @@ _LINE_SEP_RE = re.compile(r"(\r?\n(?:[ \t]*\r?\n)*)")
 _STANDALONE_MASK_LINE_RE = re.compile(r"(\r?\n)([ \t]*⟦\d+⟧[ \t]*)(?=\r?\n|$)")
 _PLACEHOLDER_ONLY_RE = re.compile(r"^[\s⟦⟧\d]+$")
 _HAS_LETTER_RE = re.compile(r"[A-Za-z]")
+_SANITY_WORD_RE = re.compile(r"[A-Za-z0-9]+(?:'[A-Za-z0-9]+)*|⟦\d+⟧")
 
 _LEAK_TOKENS = ("<think>", "</think>", "/no_think", "<text>", "</text>")
 _CHATBOT_OPENERS = (
@@ -158,6 +159,12 @@ def check_sanity(original: str, candidate: str, done_reason: str = "stop") -> st
         ratio = len(cand_s) / len(orig_s)
         if ratio < 0.5 or ratio > 1.6:
             return "length_ratio"
+    # Allow small merges ("to o" -> "too"), reject multi-word or clause drops.
+    orig_words = len(_SANITY_WORD_RE.findall(orig_s))
+    if orig_words >= 5:
+        cand_words = len(_SANITY_WORD_RE.findall(cand_s))
+        if cand_words < orig_words - max(1, orig_words // 10):
+            return "word_drop"
     # Compare lowercased so ALL-CAPS normalization does not trip the budget.
     dist = edit_distance(orig_low, cand_low)
     budget = max(3, int(len(orig_s) * 0.25))

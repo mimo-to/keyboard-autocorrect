@@ -1,11 +1,13 @@
 import unittest
 
 from corrector.pipeline import (
+    SYSTEM_PROMPT,
     RunStats,
     build_user_message,
     correct_text,
     should_disable_thinking,
 )
+from corrector.spell import NEVER_TOUCH
 
 
 class PipelineTest(unittest.TestCase):
@@ -122,6 +124,10 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(out, "first line\nsecond line\nthird line")
         self.assertEqual(calls, 1)
         self.assertEqual(stats2.reject_reasons, ["backend_error"])
+
+    def test_system_prompt_includes_never_touch_lexicon(self) -> None:
+        for term in NEVER_TOUCH:
+            self.assertIn(term, SYSTEM_PROMPT)
 
 
 if __name__ == "__main__":

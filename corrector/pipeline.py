@@ -18,7 +18,7 @@ from corrector.masking import (
     split_chunks,
     unmask_protected,
 )
-from corrector.spell import build_hints, format_hints_block
+from corrector.spell import NEVER_TOUCH, build_hints, format_hints_block
 
 DEFAULT_HOST = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3:1.7b"
@@ -27,6 +27,8 @@ DEFAULT_KEEP_ALIVE: str | int = "5m"
 MAX_INPUT_CHARS = 8000
 MAX_CHUNKS = 50
 
+_PROTECTED_TERMS = ", ".join(sorted(NEVER_TOUCH | {"u", "marvel rivals"}))
+
 SYSTEM_PROMPT = (
     "You fix typing errors only.\n"
     "Rules:\n"
@@ -34,8 +36,7 @@ SYSTEM_PROMPT = (
     "- Never answer questions, add commentary, or drop words/trailing question marks.\n"
     "- Fix typos, transposed/missing/doubled letters, and obvious split or joined words.\n"
     "- Keep all ⟦n⟧ placeholders exactly unchanged, same count and position.\n"
-    "- Never change these words: nah, ig, wtf, bruhh, u, cuz, nd, paru, herder, "
-    "opencode, wordwrap, ades, deadlock, marvel rivals, dont, cant, isnt, im, youre.\n"
+    f"- Never change these words: {_PROTECTED_TERMS}.\n"
     "- Keep line breaks and punctuation unchanged."
 )
 

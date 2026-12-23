@@ -92,6 +92,13 @@ class MaskingTest(unittest.TestCase):
         )
         self.assertIsNone(check_sanity("I CHAGEND THT", "i changed that"))
         self.assertIsNone(check_sanity("teh posssible way", "the possible way"))
+        self.assertIsNone(
+            check_sanity("so option a is okay to o u saying ?", "so option a is okay too u saying?")
+        )
+        self.assertEqual(
+            check_sanity("one two three four five six seven eight", "one two three four five six"),
+            "word_drop",
+        )
 
 
 if __name__ == "__main__":
