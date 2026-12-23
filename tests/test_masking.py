@@ -29,10 +29,19 @@ class MaskingTest(unittest.TestCase):
         self.assertEqual(unmask_protected(masked, tokens), text)
 
     def test_does_not_mask_inline_prose_tool_names(self) -> None:
-        text = "automatic git worktress alawys sounds liek bad nah ?"
+        for text in (
+            "automatic git worktress alawys sounds liek bad nah ?",
+            "make sure to check a/b",
+        ):
+            masked, tokens = mask_protected(text)
+            self.assertEqual(tokens, [], msg=text)
+            self.assertEqual(masked, text)
+
+    def test_masks_home_relative_flagless_cli_and_braced_env(self) -> None:
+        text = "read ~/notes and corrector/pipeline.py plus ${HOME}\ngit status\nmake test"
         masked, tokens = mask_protected(text)
-        self.assertEqual(tokens, [])
-        self.assertEqual(masked, text)
+        self.assertEqual(len(tokens), 5)
+        self.assertEqual(unmask_protected(masked, tokens), text)
 
     def test_unmask_rejects_missing_duplicate_or_unknown_placeholders(self) -> None:
         tokens = ["/home/mimo/a", "$foo"]

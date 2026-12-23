@@ -1,6 +1,9 @@
+import importlib.metadata
 import importlib.resources
+import os
 import re
 from functools import lru_cache
+from pathlib import Path
 
 try:
     from symspellpy import SymSpell, Verbosity
@@ -9,7 +12,7 @@ except ImportError:  # pragma: no cover - stdlib-only fallback
     Verbosity = None
 
 _MASK_TOKEN_RE = re.compile(r"⟦\d+⟧")
-_WORD_RE = re.compile(r"[A-Za-z]{3,}")
+_WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)*")
 
 NEVER_TOUCH = frozenset(
     {
@@ -33,20 +36,38 @@ def is_available() -> bool:
     return SymSpell is not None
 
 
+def _cache_path() -> Path:
+    base = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    ver = importlib.metadata.version("symspellpy")
+    return base / "keyboard-autocorrect" / f"symspell-{ver}.pkl"
+
+
 @lru_cache(maxsize=1)
 def _load_symspell():
     if SymSpell is None:
         return None
+    cache = _cache_path()
+    if cache.is_file():
+        sym = SymSpell(max_dictionary_edit_distance=2, prefix_length=7)
+        try:
+            if sym.load_pickle(str(cache)) and sym.words:
+                return sym
+        except Exception:
+            pass
+
     sym = SymSpell(max_dictionary_edit_distance=2, prefix_length=7)
     res = importlib.resources.files("symspellpy")
+    # Bigram dict is unused by lookup()/word_segmentation(); skipping saves ~0.15s per cold load.
     sym.load_dictionary(
         str(res / "frequency_dictionary_en_82_765.txt"), term_index=0, count_index=1
     )
-    sym.load_bigram_dictionary(
-        str(res / "frequency_bigramdictionary_en_243_342.txt"), term_index=0, count_index=2
-    )
-    for term in NEVER_TOUCH:
-        sym.create_dictionary_entry(term, 10_000_000)
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache.with_suffix(".tmp")
+        sym.save_pickle(str(tmp))
+        tmp.replace(cache)
+    except OSError:
+        pass
     return sym
 
 
@@ -64,6 +85,8 @@ def build_hints(
     hints: list[tuple[str, list[str]]] = []
     seen: set[str] = set()
     for tok in _WORD_RE.findall(cleaned):
+        if len(tok) < 3 or "'" in tok:
+            continue
         low = tok.lower()
         if low in seen or low in NEVER_TOUCH or low in engine.words:
             continue

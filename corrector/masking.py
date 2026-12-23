@@ -7,8 +7,11 @@ _PROTECTED_RE = re.compile(
     r"|`[^`\n]+`"
     r"|https?://[^\s<>)\"']+"
     r"|(?m:^[ \t]*(?:\$|#)[ \t]+[^\n]+)"
-    r"|(?m:^[ \t]*(?:sudo|git|ls|cd|cat|grep|rg|pacman|paru|systemctl|ollama|python3?|pip|uv|cargo|npm|pnpm|docker|curl|make)\s+(?=[^\n]*(?:&&|\|\||[|>]|\s-[A-Za-z]|/))[^\n]+)"
-    r"|(?<![\w./])/(?:[A-Za-z0-9._@+-]+/)*[A-Za-z0-9._@+-]+"
+    r"|(?m:^[ \t]*(?:sudo|git|ls|cd|cat|grep|rg|find|rm|cp|mv|mkdir|chmod|chown|journalctl|ssh|sed|awk|pytest|echo|pacman|paru|systemctl|ollama|python3?|pip|uv|cargo|npm|pnpm|docker|curl)\s+(?=[^\n]*(?:&&|\|\||[|>]|\s-[A-Za-z]|/))[^\n]+)"
+    r"|(?m:^[ \t]*(?:git\s+(?:status|diff|log|branch|add|commit|push|pull)|make(?:\s+[A-Za-z0-9_.-]+)*|ollama\s+(?:list|ps|show|pull|rm))[ \t]*$)"
+    r"|(?<![\w./])(?:~|\.)?/(?:[A-Za-z0-9._@+-]+/)*[A-Za-z0-9._@+-]+"
+    r"|\b[A-Za-z0-9_.-]+/[A-Za-z0-9._@+-]+\.[A-Za-z0-9]{1,8}\b"
+    r"|\$\{[A-Za-z_][A-Za-z0-9_:-]*\}"
     r"|\$[A-Za-z][A-Za-z0-9_.:-]*"
 )
 

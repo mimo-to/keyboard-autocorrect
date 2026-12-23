@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
 import re
 import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from corrector.masking import (
     check_sanity,
@@ -22,16 +24,19 @@ DEFAULT_HOST = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3:1.7b"
 DEFAULT_TIMEOUT = 60.0
 DEFAULT_KEEP_ALIVE: str | int = "5m"
+MAX_INPUT_CHARS = 8000
+MAX_CHUNKS = 50
 
 SYSTEM_PROMPT = (
     "You fix typing errors only.\n"
     "Rules:\n"
     "- Output ONLY the corrected text, nothing else.\n"
-    "- Never answer questions or add commentary.\n"
+    "- Never answer questions, add commentary, or drop words/trailing question marks.\n"
     "- Fix typos, transposed/missing/doubled letters, and obvious split or joined words.\n"
     "- Keep all ⟦n⟧ placeholders exactly unchanged, same count and position.\n"
-    "- Keep slang (nah, ig, wtf, bruhh, u, cuz, nd) and unknown technical names/acronyms as written.\n"
-    "- Keep line breaks unchanged."
+    "- Never change these words: nah, ig, wtf, bruhh, u, cuz, nd, paru, herder, "
+    "opencode, wordwrap, ades, deadlock, marvel rivals, dont, cant, isnt, im, youre.\n"
+    "- Keep line breaks and punctuation unchanged."
 )
 
 _EDGE_WS_RE = re.compile(r"^(\s*)([\s\S]*?)(\s*)$")
@@ -64,6 +69,11 @@ def should_disable_thinking(show_data: dict) -> bool:
     )
 
 
+def _caps_cache_path() -> Path:
+    base = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    return base / "keyboard-autocorrect" / "model_caps.json"
+
+
 def _post_json(url: str, payload: dict, timeout: float) -> dict:
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
@@ -80,12 +90,33 @@ def fetch_disable_thinking(
     host: str = DEFAULT_HOST,
     model: str = DEFAULT_MODEL,
     timeout: float = 15.0,
+    use_cache: bool = True,
 ) -> bool:
+    key = f"{host.rstrip('/')}|{model}"
+    cache_path = _caps_cache_path()
+    cached: dict[str, bool] = {}
+    if use_cache and cache_path.is_file():
+        try:
+            loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                cached = {k: bool(v) for k, v in loaded.items()}
+                if key in cached:
+                    return cached[key]
+        except (OSError, ValueError):
+            pass
     try:
         data = _post_json(f"{host.rstrip('/')}/api/show", {"model": model}, timeout)
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         return False
-    return should_disable_thinking(data)
+    result = should_disable_thinking(data)
+    if use_cache:
+        try:
+            cached[key] = result
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps(cached), encoding="utf-8")
+        except OSError:
+            pass
+    return result
 
 
 def build_user_message(text: str, hints: list[tuple[str, list[str]]] | None = None) -> str:
@@ -126,7 +157,10 @@ def ollama_generate(
         ],
         "stream": False,
         "keep_alive": keep_alive,
-        "options": {"temperature": 0},
+        "options": {
+            "temperature": 0,
+            "num_predict": max(32, len(chunk) // 2 + 32),
+        },
     }
     # Qwen3's template appends " /no_think" to the last user turn when think=false.
     if disable_thinking:
@@ -143,6 +177,13 @@ def _mask_indices(text: str) -> list[int]:
     return [int(m.group(1)) for m in _MASK_IDX_RE.finditer(text)]
 
 
+def _restore_trailing_question(original: str, candidate: str) -> str:
+    if original.endswith("?") and not candidate.endswith(("?", ".", "!")):
+        space = " " if original.endswith(" ?") else ""
+        return f"{candidate}{space}?"
+    return candidate
+
+
 def correct_text(
     text: str,
     *,
@@ -156,13 +197,19 @@ def correct_text(
     generate_fn: GenerateFn | None = None,
     stats: RunStats | None = None,
 ) -> str:
+    run_stats = stats if stats is not None else RunStats()
     if not text or not text.strip():
+        return text
+    if len(text) > MAX_INPUT_CHARS:
+        run_stats.reject_reasons.append("input_too_large")
         return text
 
     masked, tokens = mask_protected(text)
     chunks, seps = split_chunks(masked, per_line=per_line)
-    run_stats = stats if stats is not None else RunStats()
     run_stats.chunks_total = len(chunks)
+    if len(chunks) > MAX_CHUNKS:
+        run_stats.reject_reasons.append("too_many_chunks")
+        return text
 
     if generate_fn is None:
         use_no_think = (
@@ -176,7 +223,12 @@ def correct_text(
         gen = generate_fn
 
     out_chunks: list[str] = []
+    backend_down = False
     for chunk in chunks:
+        if backend_down:
+            run_stats.chunks_skipped += 1
+            out_chunks.append(chunk)
+            continue
         if is_skippable_chunk(chunk):
             run_stats.chunks_skipped += 1
             out_chunks.append(chunk)
@@ -204,6 +256,7 @@ def correct_text(
             run_stats.chunks_rejected += 1
             run_stats.reject_reasons.append("backend_error")
             out_chunks.append(chunk)
+            backend_down = True
             continue
 
         cand = _strip_outer_text_tags(raw_cand).strip()
@@ -213,6 +266,7 @@ def correct_text(
             out_chunks.append(chunk)
             continue
 
+        cand = _restore_trailing_question(core, cand)
         reason = check_sanity(core, cand, done_reason)
         if reason is not None:
             run_stats.chunks_rejected += 1
@@ -240,6 +294,7 @@ def main() -> int:
         action="store_true",
         help="Chunk on blank lines instead of every newline.",
     )
+    parser.add_argument("--no-hints", action="store_true", help="Disable SymSpell hints.")
     parser.add_argument("--stats", action="store_true", help="Print counts/reasons to stderr.")
     args = parser.parse_args()
 
@@ -252,6 +307,7 @@ def main() -> int:
         host=args.host,
         keep_alive=keep_alive,
         timeout=args.timeout,
+        use_hints=not args.no_hints,
         per_line=not args.paragraphs,
         stats=stats,
     )

@@ -97,6 +97,32 @@ class PipelineTest(unittest.TestCase):
         out = correct_text("fix teh typo", generate_fn=wrapped)
         self.assertEqual(out, "fix the typo")
 
+    def test_restores_dropped_trailing_question_mark(self) -> None:
+        out = correct_text(
+            "why is this broken ?",
+            generate_fn=lambda chunk, _nt: ("why is this broken", "stop"),
+        )
+        self.assertEqual(out, "why is this broken ?")
+
+    def test_size_limit_and_circuit_breaker(self) -> None:
+        stats = RunStats()
+        huge = "a " * 5000
+        self.assertEqual(correct_text(huge, stats=stats), huge)
+        self.assertEqual(stats.reject_reasons, ["input_too_large"])
+
+        calls = 0
+
+        def fail_once(chunk: str, no_think: bool) -> tuple[str, str]:
+            nonlocal calls
+            calls += 1
+            raise TimeoutError("down")
+
+        stats2 = RunStats()
+        out = correct_text("first line\nsecond line\nthird line", generate_fn=fail_once, stats=stats2)
+        self.assertEqual(out, "first line\nsecond line\nthird line")
+        self.assertEqual(calls, 1)
+        self.assertEqual(stats2.reject_reasons, ["backend_error"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,9 +17,14 @@ class SpellHintsTest(unittest.TestCase):
     def test_hints_protect_slang_tools_contractions_and_placeholders(self) -> None:
         text = (
             "ig paru herder opencode wordwrap ades bruhh nah dont cant ⟦0⟧ "
-            "Please save the file before closing the terminal window."
+            "doesn't didn't can't Please save the file before closing the terminal window."
         )
         self.assertEqual(spell.build_hints(text), [])
+
+    def test_never_touch_does_not_poison_suggestions(self) -> None:
+        hints = spell.build_hints("bruhzz")
+        for _, cands in hints:
+            self.assertNotIn("bruhh", cands)
 
     def test_format_hints_block_empty_when_no_hints(self) -> None:
         self.assertEqual(spell.format_hints_block([]), "")
