@@ -23,7 +23,9 @@ _HAS_LETTER_RE = re.compile(r"[A-Za-z]")
 
 _LEAK_TOKENS = ("<think>", "</think>", "/no_think", "<text>", "</text>")
 _CHATBOT_OPENERS = (
-    "what are you",
+    "what are you looking for",
+    "what are you referring to",
+    "what are you asking",
     "how can i help",
     "i'm sorry",
     "i am sorry",

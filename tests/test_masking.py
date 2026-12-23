@@ -84,6 +84,7 @@ class MaskingTest(unittest.TestCase):
         self.assertEqual(check_sanity("hello world", "   "), "empty")
         self.assertEqual(check_sanity("ls -la", "ls -la /no_think"), "prompt_leak")
         self.assertEqual(check_sanity("best ades?", "What are you looking for?"), "chatbot_reply")
+        self.assertIsNone(check_sanity("what aru u saying", "what are you saying"))
         self.assertEqual(check_sanity("hello world today", "hi"), "length_ratio")
         self.assertEqual(
             check_sanity("please fix teh typo", "zzxxqq vvv bbb nnnn"),
