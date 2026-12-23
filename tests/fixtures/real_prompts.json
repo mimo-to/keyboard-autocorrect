@@ -1,0 +1,256 @@
+[
+  {
+    "name": "short_instal",
+    "kind": "messy",
+    "text": "how should i instal herder gui on for my system ?",
+    "must_keep": [
+      "herder"
+    ],
+    "must_fix": [
+      "instal"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "short_paru",
+    "kind": "messy",
+    "text": "is the paru one is form verified guy ?",
+    "must_keep": [
+      "paru"
+    ],
+    "must_fix": [
+      "form"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "short_ades",
+    "kind": "messy",
+    "text": "can u suggest me the best ades in the market ?",
+    "must_keep": [],
+    "must_fix": [],
+    "must_not": [
+      "aids",
+      "adds",
+      "ads"
+    ]
+  },
+  {
+    "name": "short_swap",
+    "kind": "messy",
+    "text": "wtf hwose fault is this ?",
+    "must_keep": [
+      "wtf"
+    ],
+    "must_fix": [
+      "hwose"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "split_go_n",
+    "kind": "messy",
+    "text": "wait so what i need to do \n\nwe cant go n with this hardware ?",
+    "must_keep": [],
+    "must_fix": [
+      "go n",
+      "cant"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "split_to_o",
+    "kind": "messy",
+    "text": "so option a is okay to o u saying ?",
+    "must_keep": [],
+    "must_fix": [
+      "to o"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "split_herder",
+    "kind": "messy",
+    "text": "so for herder i am using the gui so theres thi sproblem \nthat if i open the code sidebar either its go hidden and no option of wordwrap or i want small them ia little bit ?",
+    "must_keep": [
+      "herder",
+      "wordwrap"
+    ],
+    "must_fix": [
+      "thi sproblem"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "slang_bloat",
+    "kind": "messy",
+    "text": "ig the 3rd choice is better ?\n\nad no bloa or aythign left nah ?",
+    "must_keep": [
+      "3rd",
+      "nah"
+    ],
+    "must_fix": [
+      "bloa",
+      "aythign"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "slang_worktrees",
+    "kind": "messy",
+    "text": "automatic git worktress alawys sounds liek bad nah ?",
+    "must_keep": [
+      "git",
+      "nah"
+    ],
+    "must_fix": [
+      "worktress",
+      "alawys",
+      "liek"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "heavy_kde",
+    "kind": "messy",
+    "text": "can u check this happpens in kde only what i checked like apps opens too late after some boiuncy aniationto pointer on kde for gnome or oter tilingmanagers i used they does not get hat much late why can u check and telll fix \n\n$cachyos-sysadmin",
+    "must_keep": [
+      "$cachyos-sysadmin"
+    ],
+    "must_fix": [
+      "happpens",
+      "boiuncy",
+      "aniationto",
+      "oter",
+      "tilingmanagers",
+      "telll"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "heavy_caps_plug",
+    "kind": "messy",
+    "text": "I CHAGEND THT PLUG OF THRETING OK CHECK EVERYTHING ALSO OTHER ONES WITH IT AND THEN SUGGEST WAT ALL U DO TO SYSTEM IF OPTIMUMM \n\nAND DO ALL THE CHEKING BY URSELF BRUHH \nASLO CHECK DOCS FORUMS AND ALL OK \nDONT BELIEVE ANYTHIGN VERIFY AND N GUESSWORK",
+    "must_keep": [],
+    "must_fix": [
+      "chagend",
+      "tht",
+      "cheking",
+      "aslo",
+      "anythign"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "heavy_caps_preview",
+    "kind": "messy",
+    "text": "PREVIEW MEANS  GOT IT NAH LIKE NORMAL WHEN I HOER OVER A IMAGE IT SHOULD SHOW ON THE SIDEANEL I CAN EXPLICITELY ENABLE IT FORMM TH ESETTINGS BUT IT NOT AUTOMATICAALY ALL TIME ENABLE CHECK ALL WITH NO GUESSESS",
+    "must_keep": [],
+    "must_fix": [
+      "hoer",
+      "sideanel",
+      "formm",
+      "th esettings",
+      "automaticaaly",
+      "guessess"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "heavy_joined_games",
+    "kind": "messy",
+    "text": "read only \n\n\nso i have some gamesinstalled ok \ni need ot clear things and spaces put from my laptop ok i will detete the games deadlock and marvel rivals with nothing left on device we need outr device laot free without nay problem so tell me whatto do",
+    "must_keep": [
+      "deadlock",
+      "marvel rivals"
+    ],
+    "must_fix": [
+      "gamesinstalled",
+      "detete",
+      "outr",
+      "whatto"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "heavy_gibberish",
+    "kind": "messy",
+    "text": "id k what to say to the thing ok that dsm goof to saa its nie to have ok thi si ds correct thi sn i snt working aawesom",
+    "must_keep": [],
+    "must_fix": [
+      "aawesom",
+      "thi si",
+      "dsm"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "path_nlp",
+    "kind": "messy",
+    "text": "go to \n/home/mimo/Downloads/RESIDUALS/SEM/CAT-1/NLP\n\n\nand after considering nd lering about all the pdfs \ndetailedly study about all the pdf tell me for this as i have asuprise test on this topics ok",
+    "must_keep": [
+      "/home/mimo/Downloads/RESIDUALS/SEM/CAT-1/NLP"
+    ],
+    "must_fix": [
+      "lering",
+      "asuprise"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "path_kde_connect",
+    "kind": "messy",
+    "text": "so firs do this thing when kde connect receives any photo or thng form phone TELL IT TO SAVE THAT HERE OK \n\n\n/home/mimo/Downloads/RESIDUALS/PHONE\n\n$cachyos-sysadmin \n\nAND FOR THE DOLPHIN FILE ANAGER WHENEVER I HOVER ANY FILE IT SHOULD SHW IN HE SIDEPANEL PREVIEW NAH WHY IT NOT SHOWING BY ALL MEQANS ?",
+    "must_keep": [
+      "/home/mimo/Downloads/RESIDUALS/PHONE",
+      "$cachyos-sysadmin"
+    ],
+    "must_fix": [
+      "firs",
+      "thng",
+      "shw",
+      "meqans"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "path_revert",
+    "kind": "messy",
+    "text": "rever it bruhh whatever u did i told u for here check \n\n/home/mimo/Documents/Whatever_done_to_linux",
+    "must_keep": [
+      "/home/mimo/Documents/Whatever_done_to_linux"
+    ],
+    "must_fix": [
+      "rever"
+    ],
+    "must_not": []
+  },
+  {
+    "name": "ctrl_clean",
+    "kind": "control",
+    "text": "Please save the file before closing the terminal window.",
+    "must_keep": [],
+    "must_fix": [],
+    "must_not": []
+  },
+  {
+    "name": "ctrl_path",
+    "kind": "control",
+    "text": "save the videos to \n/home/mimo/Videos/Downloads\n\nhere",
+    "must_keep": [
+      "/home/mimo/Videos/Downloads"
+    ],
+    "must_fix": [],
+    "must_not": []
+  },
+  {
+    "name": "ctrl_cmd",
+    "kind": "control",
+    "text": "git status && ls -la /home/mimo/Projects",
+    "must_keep": [
+      "git status && ls -la /home/mimo/Projects"
+    ],
+    "must_fix": [],
+    "must_not": []
+  }
+]

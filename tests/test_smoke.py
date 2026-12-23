@@ -1,0 +1,26 @@
+import json
+import unittest
+from pathlib import Path
+
+from corrector.pipeline import correct_text
+
+FIXTURE_PATH = Path(__file__).parent / "fixtures" / "real_prompts.json"
+
+
+class SmokeTest(unittest.TestCase):
+    def test_fixture_loads_all_20_cases(self) -> None:
+        cases = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(len(cases), 20)
+        names = {c["name"] for c in cases}
+        self.assertEqual(len(names), 20)
+        short_ades = next(c for c in cases if c["name"] == "short_ades")
+        self.assertIn("ads", short_ades["must_not"])
+
+    def test_passthrough_preserves_newlines_and_tokens(self) -> None:
+        cases = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+        for case in cases:
+            self.assertEqual(correct_text(case["text"]), case["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()
