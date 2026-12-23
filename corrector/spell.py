@@ -1,0 +1,116 @@
+import importlib.resources
+import re
+from functools import lru_cache
+
+try:
+    from symspellpy import SymSpell, Verbosity
+except ImportError:  # pragma: no cover - stdlib-only fallback
+    SymSpell = None
+    Verbosity = None
+
+_MASK_TOKEN_RE = re.compile(r"⟦\d+⟧")
+_WORD_RE = re.compile(r"[A-Za-z]{3,}")
+
+NEVER_TOUCH = frozenset(
+    {
+        # Slang and informal markers
+        "nah", "ig", "wtf", "omg", "bruhh", "bruh", "cuz", "nd", "ppl", "idk",
+        "pls", "thx", "tbh", "imo", "ok", "okay", "ur",
+        # Local tools, stack, and project jargon
+        "paru", "pacman", "herder", "opencode", "wordwrap", "kde", "kwin",
+        "wayland", "cachyos", "sysadmin", "dolphin", "deadlock", "gui",
+        "pdfs", "pdf", "ades", "ade", "git", "nlp", "cli", "llm", "ollama",
+        "gnome", "arch", "linux", "gpu", "cpu", "ram", "vram", "bios", "uefi",
+        # Common apostrophe-dropped contractions (SymSpell suggests wrong words)
+        "dont", "cant", "isnt", "wasnt", "werent", "didnt", "doesnt", "arent",
+        "wont", "wouldnt", "couldnt", "shouldnt", "havent", "hasnt", "hadnt",
+        "ive", "im", "youre", "thats", "theres", "whats", "lets", "theyre",
+    }
+)
+
+
+def is_available() -> bool:
+    return SymSpell is not None
+
+
+@lru_cache(maxsize=1)
+def _load_symspell():
+    if SymSpell is None:
+        return None
+    sym = SymSpell(max_dictionary_edit_distance=2, prefix_length=7)
+    res = importlib.resources.files("symspellpy")
+    sym.load_dictionary(
+        str(res / "frequency_dictionary_en_82_765.txt"), term_index=0, count_index=1
+    )
+    sym.load_bigram_dictionary(
+        str(res / "frequency_bigramdictionary_en_243_342.txt"), term_index=0, count_index=2
+    )
+    for term in NEVER_TOUCH:
+        sym.create_dictionary_entry(term, 10_000_000)
+    return sym
+
+
+def build_hints(
+    text: str,
+    *,
+    max_hints: int = 15,
+    max_candidates: int = 3,
+    sym=None,
+) -> list[tuple[str, list[str]]]:
+    engine = sym if sym is not None else _load_symspell()
+    if engine is None:
+        return []
+    cleaned = _MASK_TOKEN_RE.sub(" ", text)
+    hints: list[tuple[str, list[str]]] = []
+    seen: set[str] = set()
+    for tok in _WORD_RE.findall(cleaned):
+        low = tok.lower()
+        if low in seen or low in NEVER_TOUCH or low in engine.words:
+            continue
+        seen.add(low)
+        sugs = engine.lookup(
+            low,
+            Verbosity.CLOSEST,
+            max_edit_distance=2,
+            ignore_token=r"\d+",
+        )
+        ranked = [s for s in sugs if s.term != low]
+        cands: list[str] = []
+        for s in ranked:
+            if s.term not in cands:
+                cands.append(s.term)
+            if len(cands) >= max_candidates:
+                break
+        if len(low) >= 6:
+            seg = engine.word_segmentation(low, max_edit_distance=2)
+            parts = seg.corrected_string.split()
+            if (
+                len(parts) > 1
+                and seg.distance_sum <= 2
+                and all(len(p) >= 2 for p in parts)
+                and seg.corrected_string not in cands
+            ):
+                # Put segmentation first only when edit-clean (joined words), not noisy splits like "as prise".
+                best_single_dist = ranked[0].distance if ranked else 99
+                if seg.distance_sum <= 1 and seg.distance_sum <= best_single_dist:
+                    cands.insert(0, seg.corrected_string)
+                else:
+                    cands.append(seg.corrected_string)
+                cands = cands[:max_candidates]
+        if cands:
+            hints.append((tok, cands))
+            if len(hints) >= max_hints:
+                break
+    return hints
+
+
+def format_hints_block(hints: list[tuple[str, list[str]]]) -> str:
+    if not hints:
+        return ""
+    lines = [
+        "Suspected typos (use a suggestion only if it clearly fits; "
+        "otherwise fix properly or keep the original word):"
+    ]
+    for tok, cands in hints:
+        lines.append(f"- {tok}: {', '.join(cands)}")
+    return "\n".join(lines)

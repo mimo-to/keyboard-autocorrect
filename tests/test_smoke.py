@@ -19,7 +19,11 @@ class SmokeTest(unittest.TestCase):
     def test_passthrough_preserves_newlines_and_tokens(self) -> None:
         cases = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
         for case in cases:
-            self.assertEqual(correct_text(case["text"]), case["text"])
+            out = correct_text(
+                case["text"],
+                generate_fn=lambda chunk, _no_think: (chunk, "stop"),
+            )
+            self.assertEqual(out, case["text"])
 
 
 if __name__ == "__main__":
