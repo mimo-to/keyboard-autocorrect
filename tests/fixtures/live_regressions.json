@@ -1,0 +1,52 @@
+[
+  {
+    "name": "live_prev_prompt",
+    "text": "ok so we have the product and the thing nw but for only soe of the words it can correct and only correct the word not like gettting the context and coorect word ok \n\nand if i have to on this after system start i have to open laptop do ollama serve my mmodel goes online then i can use and if i dont wantto use or want to offload just stop the ollama serve nah ?\n\nno bloat and anythign extra is there in the system nah nah ?\n\nand everything is clean nah ?",
+    "must_fix": {
+      "nw": ["now"],
+      "soe": ["some"],
+      "gettting": ["getting"],
+      "coorect": ["correct"],
+      "mmodel": ["model"],
+      "wantto": ["want to"],
+      "anythign": ["anything"]
+    },
+    "must_keep": ["ok", "nah", "ollama serve", "word"]
+  },
+  {
+    "name": "live_pur",
+    "text": "why he pur r in middle bruhh ?",
+    "must_fix": {"pur": ["put"]},
+    "must_keep": ["bruhh"]
+  },
+  {
+    "name": "live_akk",
+    "text": "akk are good ?",
+    "must_fix": {"akk": ["all"]},
+    "must_keep": []
+  },
+  {
+    "name": "live_nove",
+    "text": "nove all ate food ?",
+    "must_fix": {"nove": ["now"]},
+    "must_keep": []
+  },
+  {
+    "name": "live_dig",
+    "text": "what are u dig right nw ?",
+    "must_fix": {"dig": ["doing"], "nw": ["now"]},
+    "must_keep": []
+  },
+  {
+    "name": "live_what_are_you",
+    "text": "what aru u sating",
+    "must_fix": {"aru": ["are"], "sating": ["saying"]},
+    "must_keep": []
+  },
+  {
+    "name": "live_teh",
+    "text": "teh posssible way to fix ths hwose fault",
+    "must_fix": {"teh": ["the"], "posssible": ["possible"], "ths": ["this"], "hwose": ["whose"]},
+    "must_keep": []
+  }
+]

@@ -22,7 +22,7 @@ from corrector.spell import NEVER_TOUCH, build_hints, format_hints_block
 
 DEFAULT_HOST = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3:1.7b"
-DEFAULT_TIMEOUT = 60.0
+DEFAULT_TIMEOUT = 10.0
 DEFAULT_KEEP_ALIVE: str | int = "5m"
 MAX_INPUT_CHARS = 8000
 MAX_CHUNKS = 50

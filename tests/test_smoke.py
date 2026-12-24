@@ -5,6 +5,7 @@ from pathlib import Path
 from corrector.pipeline import correct_text
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "real_prompts.json"
+LIVE_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "live_regressions.json"
 
 
 class SmokeTest(unittest.TestCase):
@@ -24,6 +25,15 @@ class SmokeTest(unittest.TestCase):
                 generate_fn=lambda chunk, _no_think: (chunk, "stop"),
             )
             self.assertEqual(out, case["text"])
+
+    def test_live_regressions_fixture_covers_known_misses(self) -> None:
+        cases = json.loads(LIVE_FIXTURE_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(len(cases), 7)
+        tokens = set()
+        for case in cases:
+            tokens.update(case["must_fix"])
+        for token in ("pur", "akk", "nove", "nw", "dig", "soe"):
+            self.assertIn(token, tokens)
 
 
 if __name__ == "__main__":
