@@ -24,6 +24,8 @@ NEVER_TOUCH = frozenset(
         "wayland", "cachyos", "sysadmin", "dolphin", "deadlock", "gui",
         "pdfs", "pdf", "ades", "ade", "git", "nlp", "cli", "llm", "ollama",
         "gnome", "arch", "linux", "gpu", "cpu", "ram", "vram", "bios", "uefi",
+        "ghostty", "konsole", "vulkan", "pydantic", "zoxide", "stdout",
+        "uinput", "rsync", "socat", "krunner", "endeavouros", "figma",
         # Common apostrophe-dropped contractions (SymSpell suggests wrong words)
         "dont", "cant", "isnt", "wasnt", "werent", "didnt", "doesnt", "arent",
         "wont", "wouldnt", "couldnt", "shouldnt", "havent", "hasnt", "hadnt",
@@ -71,6 +73,18 @@ def _load_symspell():
     return sym
 
 
+def _is_attached_token(text: str, start: int, end: int) -> bool:
+    if start > 0:
+        prev = text[start - 1]
+        if prev in "_-" or (prev == "." and start > 1 and text[start - 2].isalnum()):
+            return True
+    if end < len(text):
+        nxt = text[end]
+        if nxt in "_-" or (nxt == "." and end + 1 < len(text) and text[end + 1].isalnum()):
+            return True
+    return False
+
+
 def build_hints(
     text: str,
     *,
@@ -84,8 +98,9 @@ def build_hints(
     cleaned = _MASK_TOKEN_RE.sub(" ", text)
     hints: list[tuple[str, list[str]]] = []
     seen: set[str] = set()
-    for tok in _WORD_RE.findall(cleaned):
-        if len(tok) < 3 or "'" in tok:
+    for match in _WORD_RE.finditer(cleaned):
+        tok = match.group(0)
+        if len(tok) < 3 or "'" in tok or _is_attached_token(cleaned, match.start(), match.end()):
             continue
         low = tok.lower()
         if low in seen or low in NEVER_TOUCH or low in engine.words:

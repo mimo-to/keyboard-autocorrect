@@ -21,6 +21,16 @@ class SpellHintsTest(unittest.TestCase):
         )
         self.assertEqual(spell.build_hints(text), [])
 
+    def test_hints_protect_tech_terms_and_identifier_boundaries(self) -> None:
+        text = (
+            "ghostty konsole vulkan pydantic zoxide stdout uinput rsync socat "
+            "KRunner EndeavourOS figma foo_stdout ghostty.conf figma.com non-prefill"
+        )
+        self.assertEqual(spell.build_hints(text), [])
+        hints = dict(spell.build_hints("fix teh. ...hwose"))
+        self.assertEqual(hints["teh"][0], "the")
+        self.assertEqual(hints["hwose"][0], "whose")
+
     def test_never_touch_does_not_poison_suggestions(self) -> None:
         hints = spell.build_hints("bruhzz")
         for _, cands in hints:
