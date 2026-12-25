@@ -1,0 +1,52 @@
+# Architecture
+
+Local typo correction for KDE Plasma on Wayland: selection/clipboard text is masked, corrected chunk-wise by local Ollama with advisory SymSpell hints, sanity-checked, then copied or pasted back; any failed check falls back to the original text.
+
+## Scope
+
+- Supported: KDE Plasma Wayland, `wl-clipboard`, `ydotool`, local Ollama at `127.0.0.1:11434`, English text.
+- 100% local: no cloud inference, no telemetry, no clipboard/user text written to disk (`ka:` logs carry metadata only).
+
+## Masking (`corrector/masking.py`)
+
+- Deterministic `⟦n⟧` placeholders replace, in regex order: fenced code blocks, inline backticks, URLs, shell comment/prompt lines, CLI command lines, absolute/relative Unix paths with extensions, `${VAR}`/`$VAR`.
+- Input already containing `⟦`/`⟧` is left unmasked; unmasking requires sorted placeholder indices to equal each index exactly once, otherwise it fails.
+- Chunking is line-preserving: `per_line=True` is the `correct_text()` default; `--paragraphs` splits on blank lines instead.
+- In paragraph mode, standalone placeholder-only lines are isolated into their own chunks; blank, placeholder-only, and no-letter chunks are skipped unchanged via `is_skippable_chunk()`.
+
+## SymSpell hints (`corrector/spell.py`)
+
+- Advisory only: `symspellpy 6.10.2`, `max_dictionary_edit_distance=2`, `prefix_length=7`, bundled `frequency_dictionary_en_82_765.txt`; pickle cache under `$XDG_CACHE_HOME/keyboard-autocorrect/` (`~/.cache` fallback), saved via temp file + `replace()`.
+- `NEVER_TOUCH` terms (slang, tech terms, dropped-apostrophe contractions) get no hints; tokens attached via `_`/`-`/`.` between alphanumerics are skipped by `_is_attached_token`.
+- `build_hints()` uses `lookup(..., Verbosity.CLOSEST, max_edit_distance=2)`; for tokens of length >= 6, `word_segmentation` may add a joined-word split, ranked first only when `distance_sum <= 1` and `<= best_single_dist`, else appended last.
+- Hints are hedged: use a suggestion only if it clearly fits, otherwise fix properly or keep the original word (`format_hints_block()`).
+
+## Ollama (`corrector/pipeline.py`)
+
+- `POST /api/chat`, default model `qwen3:1.7b`, host `127.0.0.1:11434`, `DEFAULT_TIMEOUT=10.0`, `keep_alive="5m"`, `temperature=0`, `num_predict = max(32, len(chunk)//2 + 32)`.
+- `"think": false` only when capability-gated (`thinking` in capabilities, truthy `values` list with `len > 1`, strict `False in values`); result cached in `model_caps.json` under the cache dir.
+- User text is wrapped in `<text>...</text>`; outer tags are stripped from replies when unnested.
+- Limits: `MAX_INPUT_CHARS=8000`, `MAX_CHUNKS=50`; oversize returns the original text. First backend error sets a `backend_down` circuit breaker and remaining chunks pass through.
+
+## Sanity gates and fallback
+
+- `check_sanity()` rejects to original on: `truncated` (`done_reason="length"`), `empty`, `prompt_leak` (`<think>`/`<text>`/`/no_think` tokens), `chatbot_reply` (known openers), `length_ratio` (<0.5 or >1.6 for originals >= 4 chars), `word_drop` (>= 5 words and loss beyond `max(1, words//10)`), `edit_budget` (distance above `max(3, 25% of length)`, case-insensitive).
+- Also rejected: `placeholder_mismatch` and `backend_error`; unmask failure returns the original text. A trailing `?` dropped by the model is restored when the original ended with `?` and the candidate ends with none of `?`, `.`, `!`.
+- `RunStats` counts chunks/rejections and lists reject reasons (`--stats`, stderr).
+
+## Hotkey flow (`corrector/hotkey.py`)
+
+- `--auto` reads `PRIMARY` selection first, clipboard as fallback; non-auto reads the clipboard. Non-text clipboard (image or no plain-text MIME via `--list-types`) skips auto-paste; prior clipboard is backed up and restored.
+- Active window class is probed before inference via KWin D-Bus (`qdbus6` `loadScript`/`Script.run` + `journalctl` marker read); probe script is unloaded and temp file removed in `finally:`.
+- Corrected text is written with `wl-copy --sensitive` (`stdout`/`stderr=DEVNULL`, `close_fds=True`) so transit copies skip clipboard history and never inherit the lock FD.
+- Paste uses `ydotool key` evdev chords (`--key-delay 25`, physical `V`=47): GUI `Ctrl+V`, terminal classes `Ctrl+Shift+V`; settle `0.20s` before paste, `0.40s` after paste before restoring the backup.
+- Non-auto flow shows a `kdialog` preview (HTML-escaped, unified diff for multi-line text, truncated at 1500 chars); cancel copies nothing. A non-blocking `fcntl.flock` lockfile serializes runs, FD closed in `finally:`.
+
+## Module map
+
+- `corrector/pipeline.py` — `correct_text()` entrypoint, Ollama client, stdin/stdout CLI (`--model/--host/--timeout/--paragraphs/--no-hints/--stats`).
+- `corrector/masking.py` — protected-span masking, chunking, sanity gates.
+- `corrector/spell.py` — SymSpell loading/cache, `NEVER_TOUCH`, hint builder/formatter.
+- `corrector/hotkey.py` — selection/clipboard capture, KWin probe, preview, `ydotool` paste, locking.
+- `corrector/__init__.py` — package marker.
+- `scripts/autocorrect-hotkey` — bash entry: `cd` to repo root, `exec .venv/bin/python -m corrector.hotkey "$@"`.
