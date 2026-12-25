@@ -14,8 +14,8 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(len(cases), 20)
         names = {c["name"] for c in cases}
         self.assertEqual(len(names), 20)
-        short_ades = next(c for c in cases if c["name"] == "short_ades")
-        self.assertIn("ads", short_ades["must_not"])
+        short_ides = next(c for c in cases if c["name"] == "short_ides")
+        self.assertIn("ideas", short_ides["must_not"])
 
     def test_passthrough_preserves_newlines_and_tokens(self) -> None:
         cases = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))

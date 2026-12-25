@@ -13,18 +13,18 @@ from corrector.masking import (
 class MaskingTest(unittest.TestCase):
     def test_masks_paths_tokens_urls_code_and_cli(self) -> None:
         text = (
-            "check https://example.com/a/b and /home/mimo/Downloads/CAT-1/NLP "
-            "plus $cachyos-sysadmin and `rm -rf x`\n"
-            "git status && ls -la /home/mimo/Projects\n"
+            "check https://example.com/a/b and /home/example/Downloads/notes/term-1/NLP "
+            "plus $linux-helper and `rm -rf x`\n"
+            "git status && ls -la /home/example/Projects\n"
             "```sh\necho /tmp/foo\n```"
         )
         masked, tokens = mask_protected(text)
         self.assertEqual(len(tokens), 6)
         self.assertNotIn("https://example.com/a/b", masked)
-        self.assertNotIn("/home/mimo/Downloads/CAT-1/NLP", masked)
-        self.assertNotIn("$cachyos-sysadmin", masked)
+        self.assertNotIn("/home/example/Downloads/notes/term-1/NLP", masked)
+        self.assertNotIn("$linux-helper", masked)
         self.assertNotIn("`rm -rf x`", masked)
-        self.assertNotIn("git status && ls -la /home/mimo/Projects", masked)
+        self.assertNotIn("git status && ls -la /home/example/Projects", masked)
         self.assertNotIn("echo /tmp/foo", masked)
         self.assertEqual(unmask_protected(masked, tokens), text)
 
@@ -43,21 +43,41 @@ class MaskingTest(unittest.TestCase):
         self.assertEqual(len(tokens), 5)
         self.assertEqual(unmask_protected(masked, tokens), text)
 
+    def test_does_not_mask_removed_project_cli_verbs_but_keeps_generic_cli(self) -> None:
+        for text in (
+            "ollama list",
+            "ollama pull -q model",
+            "apt install -y pkg",
+            "dnf upgrade --refresh",
+        ):
+            masked, tokens = mask_protected(text)
+            self.assertEqual(tokens, [], msg=text)
+            self.assertEqual(masked, text)
+        for text in (
+            "systemctl status -l sshd",
+            "journalctl -n 20 -u sshd",
+            "git status",
+            "make test",
+        ):
+            masked, tokens = mask_protected(text)
+            self.assertEqual(tokens, [text], msg=text)
+            self.assertEqual(masked, "⟦0⟧")
+
     def test_unmask_rejects_missing_duplicate_or_unknown_placeholders(self) -> None:
-        tokens = ["/home/mimo/a", "$foo"]
+        tokens = ["/home/example/a", "$foo"]
         self.assertIsNone(unmask_protected("⟦0⟧ only", tokens))
         self.assertIsNone(unmask_protected("⟦0⟧ ⟦0⟧ ⟦1⟧", tokens))
         self.assertIsNone(unmask_protected("⟦0⟧ ⟦1⟧ ⟦2⟧", tokens))
         self.assertIsNone(unmask_protected("unexpected ⟦0⟧", []))
 
     def test_collision_with_existing_bracket_marker_skips_masking(self) -> None:
-        text = "literal ⟦0⟧ and /home/mimo/a"
+        text = "literal ⟦0⟧ and /home/example/a"
         masked, tokens = mask_protected(text)
         self.assertEqual(tokens, [])
         self.assertEqual(masked, text)
 
     def test_chunks_preserve_blank_lines_and_standalone_path_lines(self) -> None:
-        text = "save the videos to \n/home/mimo/Videos/Downloads\n\nhere"
+        text = "save the videos to \n/home/example/Videos/Downloads\n\nhere"
         masked, tokens = mask_protected(text)
         chunks, seps = split_chunks(masked)
         self.assertEqual(chunks, ["save the videos to ", "⟦0⟧", "here"])
@@ -83,7 +103,7 @@ class MaskingTest(unittest.TestCase):
         self.assertEqual(check_sanity("hello world", "hello world", "length"), "truncated")
         self.assertEqual(check_sanity("hello world", "   "), "empty")
         self.assertEqual(check_sanity("ls -la", "ls -la /no_think"), "prompt_leak")
-        self.assertEqual(check_sanity("best ades?", "What are you looking for?"), "chatbot_reply")
+        self.assertEqual(check_sanity("best ides?", "What are you looking for?"), "chatbot_reply")
         self.assertIsNone(check_sanity("what aru u saying", "what are you saying"))
         self.assertEqual(check_sanity("hello world today", "hi"), "length_ratio")
         self.assertEqual(

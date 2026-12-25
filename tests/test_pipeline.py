@@ -62,12 +62,12 @@ class PipelineTest(unittest.TestCase):
             seen.append(chunk)
             return chunk.replace("teh", "the"), "stop"
 
-        text = "fix teh path\n/home/mimo/Videos/Downloads\n\ngit status && ls -la /home/mimo/Projects"
+        text = "fix teh path\n/home/example/Videos/Downloads\n\ngit status && ls -la /home/example/Projects"
         stats = RunStats()
         out = correct_text(text, generate_fn=fake_gen, stats=stats)
         self.assertEqual(
             out,
-            "fix the path\n/home/mimo/Videos/Downloads\n\ngit status && ls -la /home/mimo/Projects",
+            "fix the path\n/home/example/Videos/Downloads\n\ngit status && ls -la /home/example/Projects",
         )
         self.assertEqual(seen, ["fix teh path"])
         self.assertEqual(stats.chunks_skipped, 2)
@@ -77,7 +77,7 @@ class PipelineTest(unittest.TestCase):
         def drop_placeholder(chunk: str, no_think: bool) -> tuple[str, str]:
             return "check please", "stop"
 
-        text = "check $cachyos-sysadmin please"
+        text = "check $linux-helper please"
         stats = RunStats()
         out = correct_text(text, generate_fn=drop_placeholder, stats=stats)
         self.assertEqual(out, text)

@@ -35,9 +35,8 @@ class SpellHintsTest(unittest.TestCase):
         for term in ("nah", "ig", "wtf", "bruhh", "dont", "cant", "git", "kde", "ollama", "linux"):
             self.assertIn(term, spell.GENERIC_PROTECTED)
         for term in (
-            "paru", "pacman", "herder", "opencode", "wordwrap", "cachyos",
-            "endeavouros", "deadlock", "ades", "ade", "krunner", "arch",
-            "figma", "pydantic", "zoxide",
+            "apt", "dnf", "zypper", "brew", "vscode", "obsidian",
+            "spotify", "discord", "blender", "steam",
         ):
             self.assertNotIn(term, spell.GENERIC_PROTECTED)
 

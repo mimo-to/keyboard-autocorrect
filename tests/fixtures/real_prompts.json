@@ -2,9 +2,9 @@
   {
     "name": "short_instal",
     "kind": "messy",
-    "text": "how should i instal herder gui on for my system ?",
+    "text": "how should i instal editor gui on for my system ?",
     "must_keep": [
-      "herder"
+      "editor"
     ],
     "must_fix": [
       "instal"
@@ -12,11 +12,11 @@
     "must_not": []
   },
   {
-    "name": "short_paru",
+    "name": "short_pkg",
     "kind": "messy",
-    "text": "is the paru one is form verified guy ?",
+    "text": "is the brew one is form verified guy ?",
     "must_keep": [
-      "paru"
+      "brew"
     ],
     "must_fix": [
       "form"
@@ -24,14 +24,14 @@
     "must_not": []
   },
   {
-    "name": "short_ades",
+    "name": "short_ides",
     "kind": "messy",
-    "text": "can u suggest me the best ades in the market ?",
+    "text": "can u suggest me the best ides in the market ?",
     "must_keep": [],
     "must_fix": [],
     "must_not": [
       "aids",
-      "adds",
+      "ideas",
       "ads"
     ]
   },
@@ -69,12 +69,12 @@
     "must_not": []
   },
   {
-    "name": "split_herder",
+    "name": "split_editor",
     "kind": "messy",
-    "text": "so for herder i am using the gui so theres thi sproblem \nthat if i open the code sidebar either its go hidden and no option of wordwrap or i want small them ia little bit ?",
+    "text": "so for editor i am using the gui so theres thi sproblem \nthat if i open the code sidebar either its go hidden and no option of linewrap or i want small them ia little bit ?",
     "must_keep": [
-      "herder",
-      "wordwrap"
+      "editor",
+      "linewrap"
     ],
     "must_fix": [
       "thi sproblem"
@@ -113,9 +113,9 @@
   {
     "name": "heavy_kde",
     "kind": "messy",
-    "text": "can u check this happpens in kde only what i checked like apps opens too late after some boiuncy aniationto pointer on kde for gnome or oter tilingmanagers i used they does not get hat much late why can u check and telll fix \n\n$cachyos-sysadmin",
+    "text": "can u check this happpens in kde only what i checked like apps opens too late after some boiuncy aniationto pointer on kde for gnome or oter tilingmanagers i used they does not get hat much late why can u check and telll fix \n\n$linux-helper",
     "must_keep": [
-      "$cachyos-sysadmin"
+      "$linux-helper"
     ],
     "must_fix": [
       "happpens",
@@ -159,10 +159,10 @@
   {
     "name": "heavy_joined_games",
     "kind": "messy",
-    "text": "read only \n\n\nso i have some gamesinstalled ok \ni need ot clear things and spaces put from my laptop ok i will detete the games deadlock and marvel rivals with nothing left on device we need outr device laot free without nay problem so tell me whatto do",
+    "text": "read only \n\n\nso i have some gamesinstalled ok \ni need ot clear things and spaces put from my laptop ok i will detete the games tetris and star fighter with nothing left on device we need outr device laot free without nay problem so tell me whatto do",
     "must_keep": [
-      "deadlock",
-      "marvel rivals"
+      "tetris",
+      "star fighter"
     ],
     "must_fix": [
       "gamesinstalled",
@@ -187,9 +187,9 @@
   {
     "name": "path_nlp",
     "kind": "messy",
-    "text": "go to \n/home/mimo/Downloads/RESIDUALS/SEM/CAT-1/NLP\n\n\nand after considering nd lering about all the pdfs \ndetailedly study about all the pdf tell me for this as i have asuprise test on this topics ok",
+    "text": "go to \n/home/example/Downloads/notes/term-1/NLP\n\n\nand after considering nd lering about all the pdfs \ndetailedly study about all the pdf tell me for this as i have asuprise test on this topics ok",
     "must_keep": [
-      "/home/mimo/Downloads/RESIDUALS/SEM/CAT-1/NLP"
+      "/home/example/Downloads/notes/term-1/NLP"
     ],
     "must_fix": [
       "lering",
@@ -200,10 +200,10 @@
   {
     "name": "path_kde_connect",
     "kind": "messy",
-    "text": "so firs do this thing when kde connect receives any photo or thng form phone TELL IT TO SAVE THAT HERE OK \n\n\n/home/mimo/Downloads/RESIDUALS/PHONE\n\n$cachyos-sysadmin \n\nAND FOR THE DOLPHIN FILE ANAGER WHENEVER I HOVER ANY FILE IT SHOULD SHW IN HE SIDEPANEL PREVIEW NAH WHY IT NOT SHOWING BY ALL MEQANS ?",
+    "text": "so firs do this thing when kde connect receives any photo or thng form phone TELL IT TO SAVE THAT HERE OK \n\n\n/home/example/Downloads/media/PHONE\n\n$linux-helper \n\nAND FOR THE DOLPHIN FILE ANAGER WHENEVER I HOVER ANY FILE IT SHOULD SHW IN HE SIDEPANEL PREVIEW NAH WHY IT NOT SHOWING BY ALL MEQANS ?",
     "must_keep": [
-      "/home/mimo/Downloads/RESIDUALS/PHONE",
-      "$cachyos-sysadmin"
+      "/home/example/Downloads/media/PHONE",
+      "$linux-helper"
     ],
     "must_fix": [
       "firs",
@@ -216,9 +216,9 @@
   {
     "name": "path_revert",
     "kind": "messy",
-    "text": "rever it bruhh whatever u did i told u for here check \n\n/home/mimo/Documents/Whatever_done_to_linux",
+    "text": "rever it bruhh whatever u did i told u for here check \n\n/home/example/Documents/system_notes",
     "must_keep": [
-      "/home/mimo/Documents/Whatever_done_to_linux"
+      "/home/example/Documents/system_notes"
     ],
     "must_fix": [
       "rever"
@@ -236,9 +236,9 @@
   {
     "name": "ctrl_path",
     "kind": "control",
-    "text": "save the videos to \n/home/mimo/Videos/Downloads\n\nhere",
+    "text": "save the videos to \n/home/example/Videos/Downloads\n\nhere",
     "must_keep": [
-      "/home/mimo/Videos/Downloads"
+      "/home/example/Videos/Downloads"
     ],
     "must_fix": [],
     "must_not": []
@@ -246,9 +246,9 @@
   {
     "name": "ctrl_cmd",
     "kind": "control",
-    "text": "git status && ls -la /home/mimo/Projects",
+    "text": "git status && ls -la /home/example/Projects",
     "must_keep": [
-      "git status && ls -la /home/mimo/Projects"
+      "git status && ls -la /home/example/Projects"
     ],
     "must_fix": [],
     "must_not": []
