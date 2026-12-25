@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 import argparse
 import difflib
+import errno
 import fcntl
 import html
 import http.client
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,6 +24,7 @@ from corrector.config import (
     DEFAULT_HOST,
     DEFAULT_KEEP_ALIVE,
     DEFAULT_MODEL,
+    DEFAULT_PASTE_KEY_EVDEV,
     DEFAULT_TIMEOUT,
     Config,
     config_dir,
@@ -30,6 +33,7 @@ from corrector.config import (
     resolve_per_line,
     validate_host,
     validate_model,
+    validate_paste_key_evdev,
     validate_timeout,
 )
 from corrector.pipeline import RunStats, correct_text
@@ -62,11 +66,21 @@ TERMINAL_CLASSES = frozenset(
 )
 
 # Linux evdev keycodes (LIFO release order); physical V = 47 (US QWERTY/Colemak).
-PASTE_GUI_ARGS = ["ydotool", "key", "--key-delay", "25", "29:1", "47:1", "47:0", "29:0"]
-PASTE_TERM_ARGS = [
-    "ydotool", "key", "--key-delay", "25",
-    "29:1", "42:1", "47:1", "47:0", "42:0", "29:0",
-]
+def build_paste_args(
+    is_terminal: bool,
+    paste_key_evdev: int = DEFAULT_PASTE_KEY_EVDEV,
+) -> list[str]:
+    key = validate_paste_key_evdev(paste_key_evdev)
+    if is_terminal:
+        return [
+            "ydotool", "key", "--key-delay", "25",
+            "29:1", "42:1", f"{key}:1", f"{key}:0", "42:0", "29:0",
+        ]
+    return ["ydotool", "key", "--key-delay", "25", "29:1", f"{key}:1", f"{key}:0", "29:0"]
+
+
+PASTE_GUI_ARGS = build_paste_args(False)
+PASTE_TERM_ARGS = build_paste_args(True)
 
 RunFn = Callable[..., subprocess.CompletedProcess]
 
@@ -359,8 +373,9 @@ def _send_paste_chord(
     *,
     is_terminal: bool,
     run_fn: RunFn,
+    paste_key_evdev: int = DEFAULT_PASTE_KEY_EVDEV,
 ) -> bool:
-    cmd = PASTE_TERM_ARGS if is_terminal else PASTE_GUI_ARGS
+    cmd = build_paste_args(is_terminal, paste_key_evdev)
     env = os.environ.copy()
     if not env.get("YDOTOOL_SOCKET"):
         env["YDOTOOL_SOCKET"] = str(_ydotool_socket_path())
@@ -389,12 +404,14 @@ def run_hotkey(
     timeout: float = DEFAULT_TIMEOUT,
     keep_alive: str | int = DEFAULT_KEEP_ALIVE,
     use_hints: bool = True,
+    paste_key_evdev: int = DEFAULT_PASTE_KEY_EVDEV,
     protected_terms: frozenset[str] | None = None,
     run_fn: RunFn = subprocess.run,
     correct_fn: Callable[..., str] = correct_text,
     active_class_fn: Callable[[RunFn], str] = get_active_window_class,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> int:
+    paste_key_evdev = validate_paste_key_evdev(paste_key_evdev)
     from_primary = False
     original: str | None = None
     active_class = ""
@@ -479,7 +496,11 @@ def run_hotkey(
         # Wait for physical hotkey modifier release + clipboard owner settle.
         sleep_fn(0.20)
         term = is_terminal_class(active_class)
-        pasted = _send_paste_chord(is_terminal=term, run_fn=run_fn)
+        pasted = _send_paste_chord(
+            is_terminal=term,
+            run_fn=run_fn,
+            paste_key_evdev=paste_key_evdev,
+        )
         print(
             f"ka: class={active_class} term={term} primary=True len={len(original)} "
             f"changed=True pasted={pasted} elapsed={elapsed:.2f}s",
@@ -540,9 +561,28 @@ REQUIRED_BINARIES = (
 DOCTOR_HTTP_TIMEOUT_CAP = 5.0
 
 
+def _runtime_dir() -> Path | None:
+    uid = os.getuid()
+    for raw in (os.environ.get("XDG_RUNTIME_DIR"), f"/run/user/{uid}"):
+        if not raw:
+            continue
+        path = Path(raw)
+        if not path.is_absolute():
+            continue
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if stat.S_ISDIR(st.st_mode) and st.st_uid == uid and (stat.S_IMODE(st.st_mode) & 0o077) == 0:
+            return path
+    return None
+
+
 def _ydotool_socket_path() -> Path:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    return Path(os.environ.get("YDOTOOL_SOCKET") or f"{runtime}/.ydotool_socket")
+    if explicit := os.environ.get("YDOTOOL_SOCKET"):
+        return Path(explicit)
+    runtime = _runtime_dir() or Path(f"/run/user/{os.getuid()}")
+    return runtime / ".ydotool_socket"
 
 
 def _is_socket_path(path: Path) -> bool:
@@ -666,6 +706,7 @@ EXAMPLE_CONFIG_TOML = f"""\
 # use_hints = true
 # per_line = true
 # preview = true
+# paste_key_evdev = {DEFAULT_PASTE_KEY_EVDEV}
 # extra_protected = ["myproject", "my product"]
 """
 
@@ -728,15 +769,29 @@ def run_init(
 
 
 def _acquire_lock() -> object | None:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-    lock_path = Path(runtime) / "keyboard-autocorrect.lock"
-    fh = lock_path.open("a", encoding="utf-8")
+    runtime = _runtime_dir()
+    lock_path = (
+        runtime / "keyboard-autocorrect.lock"
+        if runtime is not None
+        else Path("/tmp") / f"keyboard-autocorrect-{os.getuid()}.lock"
+    )
+    fd = os.open(
+        lock_path,
+        os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK,
+        0o600,
+    )
     try:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            raise OSError(errno.EPERM, "unsafe lockfile", str(lock_path))
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        fh.close()
+        os.close(fd)
         return None
-    return fh
+    except BaseException:
+        os.close(fd)
+        raise
+    return os.fdopen(fd, "rb+")
 
 
 def main() -> int:
@@ -814,6 +869,7 @@ def main() -> int:
             preview=args.preview if args.preview is not None else cfg.preview,
             auto=args.auto,
             per_line=per_line,
+            paste_key_evdev=cfg.paste_key_evdev,
             protected_terms=cfg.protected_terms,
         )
     finally:

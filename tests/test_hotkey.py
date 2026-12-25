@@ -1,4 +1,7 @@
+import errno
 import io
+import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -182,6 +185,53 @@ class HotkeyTest(unittest.TestCase):
         self.assertEqual(ydo, [PASTE_TERM_ARGS])
         copies = [kw["input"] for c, kw in calls if c[0] == "wl-copy"]
         self.assertEqual(copies, ["the typo"])
+
+    def test_auto_mode_and_main_honors_paste_key_evdev_override(self) -> None:
+        self.assertEqual(hotkey.build_paste_args(False), PASTE_GUI_ARGS)
+        self.assertEqual(hotkey.build_paste_args(True), PASTE_TERM_ARGS)
+        self.assertEqual(
+            hotkey.build_paste_args(False, 30),
+            ["ydotool", "key", "--key-delay", "25", "29:1", "30:1", "30:0", "29:0"],
+        )
+        self.assertEqual(
+            hotkey.build_paste_args(True, 30),
+            ["ydotool", "key", "--key-delay", "25", "29:1", "42:1", "30:1", "30:0", "42:0", "29:0"],
+        )
+        with self.assertRaises(ValueError):
+            hotkey.build_paste_args(False, 0)
+
+        calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
+            calls.append(cmd)
+            if cmd[:3] == ["wl-paste", "--primary", "--list-types"]:
+                return _cp(0, "text/plain\n")
+            if cmd[:2] == ["wl-paste", "--primary"]:
+                return _cp(0, "teh typo")
+            if cmd[:2] == ["wl-paste", "--list-types"]:
+                return _cp(1, "")
+            return _cp(0, "")
+
+        rc = run_hotkey(
+            auto=True,
+            paste_key_evdev=30,
+            run_fn=fake_run,
+            correct_fn=lambda text, **_: "the typo",
+            active_class_fn=lambda _fn: "firefox",
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(rc, 0)
+        ydo = [c for c in calls if c[0] == "ydotool"]
+        self.assertEqual(
+            ydo,
+            [["ydotool", "key", "--key-delay", "25", "29:1", "30:1", "30:0", "29:0"]],
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / "config.toml"
+            cfg_path.write_text("paste_key_evdev = 30\n", encoding="utf-8")
+            _, captured = self._run_main(["--config", str(cfg_path)])
+            self.assertEqual(captured["paste_key_evdev"], 30)
 
     def test_auto_mode_falls_back_to_copy_on_ydotool_failure(self) -> None:
         calls: list[list[str]] = []
@@ -635,6 +685,73 @@ class DoctorInitTest(unittest.TestCase):
         ):
             self.assertEqual(hotkey.main(), 0)
         self.assertEqual(init_calls, 1)
+
+
+class LockHardeningTest(unittest.TestCase):
+    def test_acquire_lock_rejects_symlink_and_handles_contention(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            rt = Path(td)
+            target = rt / "real-target"
+            target.write_text("untouched", encoding="utf-8")
+            (rt / "keyboard-autocorrect.lock").symlink_to(target)
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": td}):
+                with self.assertRaises(OSError) as ctx:
+                    hotkey._acquire_lock()
+            self.assertEqual(ctx.exception.errno, errno.ELOOP)
+            self.assertEqual(target.read_text(encoding="utf-8"), "untouched")
+
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": td}):
+                fh1 = hotkey._acquire_lock()
+                self.assertIsNotNone(fh1)
+                try:
+                    lock_path = Path(td) / "keyboard-autocorrect.lock"
+                    self.assertEqual(stat.S_IMODE(lock_path.stat().st_mode), 0o600)
+                    self.assertIsNone(hotkey._acquire_lock())
+                finally:
+                    fh1.close()
+
+    def test_acquire_lock_rejects_fifo(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            os.mkfifo(Path(td) / "keyboard-autocorrect.lock")
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": td}):
+                with self.assertRaises(OSError) as ctx:
+                    hotkey._acquire_lock()
+            self.assertEqual(ctx.exception.errno, errno.EPERM)
+
+    def test_runtime_dir_rejects_relative_symlink_and_loose_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cwd = os.getcwd()
+            os.chdir(td)
+            try:
+                rel = Path(td) / "rel-rt"
+                rel.mkdir(mode=0o700)
+                link = Path(td) / "link-rt"
+                link.symlink_to(rel)
+                loose = Path(td) / "loose-rt"
+                loose.mkdir(mode=0o755)
+                loose.chmod(0o755)
+                for bad in ("rel-rt", str(link), str(loose)):
+                    with self.subTest(bad=bad), mock.patch.dict(
+                        os.environ, {"XDG_RUNTIME_DIR": bad}
+                    ):
+                        resolved = hotkey._runtime_dir()
+                        self.assertNotIn(resolved, (Path("rel-rt"), rel, link, loose))
+                with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(rel)}):
+                    self.assertEqual(hotkey._runtime_dir(), rel)
+            finally:
+                os.chdir(cwd)
+
+    def test_run_hotkey_validates_paste_key_evdev_before_clipboard_access(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
+            calls.append(cmd)
+            return _cp(0, "")
+
+        with self.assertRaises(ValueError):
+            run_hotkey(auto=True, paste_key_evdev=0, run_fn=fake_run)
+        self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

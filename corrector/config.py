@@ -12,6 +12,8 @@ DEFAULT_HOST = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3:1.7b"
 DEFAULT_TIMEOUT = 10.0
 DEFAULT_KEEP_ALIVE: str | int = "5m"
+DEFAULT_PASTE_KEY_EVDEV = 47
+_EVDEV_KEY_MAX = 767
 
 
 def config_dir() -> Path:
@@ -43,6 +45,12 @@ def validate_host(value) -> str:
 def validate_model(value) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("model must be a non-empty string")
+    return value
+
+
+def validate_paste_key_evdev(value) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not (1 <= value <= _EVDEV_KEY_MAX):
+        raise ValueError(f"paste_key_evdev must be an int between 1 and {_EVDEV_KEY_MAX}")
     return value
 
 
@@ -89,6 +97,7 @@ class Config:
     use_hints: bool = True
     per_line: bool = True
     preview: bool = True
+    paste_key_evdev: int = DEFAULT_PASTE_KEY_EVDEV
     protected_terms: frozenset[str] = GENERIC_PROTECTED
 
 
@@ -109,7 +118,7 @@ def load_config(
             data = tomllib.load(fh)
     allowed = {
         "host", "model", "timeout", "keep_alive",
-        "use_hints", "per_line", "preview", "extra_protected",
+        "use_hints", "per_line", "preview", "paste_key_evdev", "extra_protected",
     }
     unknown = set(data) - allowed
     if unknown:
@@ -123,6 +132,8 @@ def load_config(
         kwargs["timeout"] = validate_timeout(data["timeout"])
     if "keep_alive" in data:
         kwargs["keep_alive"] = _validate_keep_alive(data["keep_alive"])
+    if "paste_key_evdev" in data:
+        kwargs["paste_key_evdev"] = validate_paste_key_evdev(data["paste_key_evdev"])
     for key in ("use_hints", "per_line", "preview"):
         if key in data:
             if not isinstance(data[key], bool):

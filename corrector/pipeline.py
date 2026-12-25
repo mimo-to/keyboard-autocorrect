@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -112,7 +113,7 @@ def _post_json(url: str, payload: dict, timeout: float) -> dict:
 def fetch_disable_thinking(
     host: str = DEFAULT_HOST,
     model: str = DEFAULT_MODEL,
-    timeout: float = 15.0,
+    timeout: float = DEFAULT_TIMEOUT,
     use_cache: bool = True,
 ) -> bool:
     key = f"{host.rstrip('/')}|{model}"
@@ -133,12 +134,30 @@ def fetch_disable_thinking(
         return False
     result = should_disable_thinking(data)
     if use_cache:
+        tmp_path: Path | None = None
         try:
             cached[key] = result
             cache_path.parent.mkdir(parents=True, exist_ok=True)
-            cache_path.write_text(json.dumps(cached), encoding="utf-8")
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=cache_path.parent,
+                prefix=f".{cache_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as fh:
+                tmp_path = Path(fh.name)
+                json.dump(cached, fh)
+            os.replace(tmp_path, cache_path)
+            tmp_path = None
         except OSError:
             pass
+        finally:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
     return result
 
 
@@ -243,7 +262,7 @@ def correct_text(
 
     if generate_fn is None:
         use_no_think = (
-            fetch_disable_thinking(host=host, model=model)
+            fetch_disable_thinking(host=host, model=model, timeout=timeout)
             if disable_thinking is None
             else disable_thinking
         )

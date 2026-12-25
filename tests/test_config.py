@@ -164,6 +164,22 @@ class ConfigTest(unittest.TestCase):
         cfg = load_config("/nonexistent/config.toml", no_user_config=True)
         self.assertEqual(cfg, Config())
 
+    def test_paste_key_evdev_default_override_and_validation(self) -> None:
+        self.assertEqual(Config().paste_key_evdev, 47)
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "config.toml"
+            p.write_text("paste_key_evdev = 30\n", encoding="utf-8")
+            self.assertEqual(load_config(p).paste_key_evdev, 30)
+            for valid in (1, 767):
+                with self.subTest(valid=valid):
+                    p.write_text(f"paste_key_evdev = {valid}\n", encoding="utf-8")
+                    self.assertEqual(load_config(p).paste_key_evdev, valid)
+            for bad in ("true", "0", "-1", "768", "47.0", '"47"'):
+                with self.subTest(bad=bad):
+                    p.write_text(f"paste_key_evdev = {bad}\n", encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        load_config(p)
+
 
 if __name__ == "__main__":
     unittest.main()

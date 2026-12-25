@@ -2,6 +2,7 @@ import importlib.metadata
 import importlib.resources
 import os
 import re
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 
@@ -73,13 +74,27 @@ def _load_symspell():
     sym.load_dictionary(
         str(res / "frequency_dictionary_en_82_765.txt"), term_index=0, count_index=1
     )
+    tmp_path: Path | None = None
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
-        tmp = cache.with_suffix(".tmp")
-        sym.save_pickle(str(tmp))
-        tmp.replace(cache)
+        fd, raw_tmp = tempfile.mkstemp(
+            dir=cache.parent,
+            prefix=f".{cache.name}.",
+            suffix=".tmp",
+        )
+        tmp_path = Path(raw_tmp)
+        os.close(fd)
+        sym.save_pickle(str(tmp_path))
+        os.replace(tmp_path, cache)
+        tmp_path = None
     except OSError:
         pass
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
     return sym
 
 

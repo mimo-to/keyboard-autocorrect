@@ -291,6 +291,64 @@ class PipelineTest(unittest.TestCase):
             out2, _ = ollama_generate("hte", False)
             self.assertEqual(captured["payload"]["messages"][0]["content"], SYSTEM_PROMPT)
 
+    def test_caps_probe_uses_default_and_caller_timeout(self) -> None:
+        timeouts: list[tuple[str, float]] = []
+
+        def fake_post(url, payload, timeout):
+            timeouts.append((url, timeout))
+            if url.endswith("/api/show"):
+                return {"capabilities": ["completion"]}
+            return {"message": {"content": "fixed"}, "done_reason": "stop"}
+
+        with mock.patch.object(pipeline, "_post_json", fake_post):
+            self.assertFalse(pipeline.fetch_disable_thinking(use_cache=False))
+            self.assertEqual(timeouts, [("http://127.0.0.1:11434/api/show", pipeline.DEFAULT_TIMEOUT)])
+
+        timeouts.clear()
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(
+            "os.environ", {"XDG_CACHE_HOME": td}
+        ), mock.patch.object(pipeline, "_post_json", fake_post):
+            correct_text("teh typo", timeout=3.5, use_hints=False)
+        self.assertEqual(timeouts[0], ("http://127.0.0.1:11434/api/show", 3.5))
+
+    def test_fetch_disable_thinking_writes_cache_atomically_and_cleans_up_on_error(self) -> None:
+        real_replace = pipeline.os.replace
+        replaces: list[tuple[Path, Path]] = []
+
+        def spy_replace(src, dst) -> None:
+            src_p, dst_p = Path(src), Path(dst)
+            replaces.append((src_p, dst_p))
+            self.assertNotEqual(src_p, dst_p)
+            self.assertEqual(src_p.parent, dst_p.parent)
+            self.assertIn("qwen3:1.7b", src_p.read_text(encoding="utf-8"))
+            real_replace(src, dst)
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(
+            "os.environ", {"XDG_CACHE_HOME": td}
+        ), mock.patch.object(
+            pipeline,
+            "_post_json",
+            lambda _u, _p, _t: {
+                "capabilities": ["completion", "thinking"],
+                "thinking": {"values": [False, True]},
+            },
+        ), mock.patch.object(pipeline.os, "replace", side_effect=spy_replace):
+            self.assertTrue(pipeline.fetch_disable_thinking(use_cache=True))
+            cache_dir = Path(td) / "keyboard-autocorrect"
+            self.assertEqual(len(replaces), 1)
+            self.assertEqual(list(cache_dir.iterdir()), [cache_dir / "model_caps.json"])
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(
+            "os.environ", {"XDG_CACHE_HOME": td}
+        ), mock.patch.object(
+            pipeline,
+            "_post_json",
+            lambda _u, _p, _t: {"capabilities": ["completion"]},
+        ), mock.patch.object(pipeline.os, "replace", side_effect=OSError("disk full")):
+            self.assertFalse(pipeline.fetch_disable_thinking(use_cache=True))
+            cache_dir = Path(td) / "keyboard-autocorrect"
+            self.assertEqual(list(cache_dir.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

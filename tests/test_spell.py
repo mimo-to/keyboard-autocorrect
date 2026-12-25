@@ -1,4 +1,7 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from corrector import spell
 
@@ -72,6 +75,41 @@ class SpellHintsTest(unittest.TestCase):
         self.assertEqual(spell.format_hints_block([]), "")
         block = spell.format_hints_block([("hwose", ["whose", "hose"])])
         self.assertIn("- hwose: whose, hose", block)
+
+    def test_load_symspell_uses_unique_temp_file_and_cleans_up_on_error(self) -> None:
+        real_replace = spell.os.replace
+        replaces: list[tuple[Path, Path]] = []
+
+        def spy_replace(src, dst) -> None:
+            src_p, dst_p = Path(src), Path(dst)
+            replaces.append((src_p, dst_p))
+            self.assertNotEqual(src_p, dst_p.with_suffix(".tmp"))
+            self.assertEqual(src_p.parent, dst_p.parent)
+            real_replace(src, dst)
+
+        try:
+            with tempfile.TemporaryDirectory() as td, mock.patch.dict(
+                "os.environ", {"XDG_CACHE_HOME": td}
+            ), mock.patch.object(spell.os, "replace", side_effect=spy_replace):
+                spell._load_symspell.cache_clear()
+                cache_path = spell._cache_path()
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                decoy = cache_path.with_suffix(".tmp")
+                decoy.write_bytes(b"keep-me")
+                self.assertIsNotNone(spell._load_symspell())
+                self.assertEqual(len(replaces), 1)
+                self.assertTrue(cache_path.is_file())
+                self.assertEqual(decoy.read_bytes(), b"keep-me")
+
+            with tempfile.TemporaryDirectory() as td, mock.patch.dict(
+                "os.environ", {"XDG_CACHE_HOME": td}
+            ), mock.patch.object(spell.os, "replace", side_effect=OSError("disk full")):
+                spell._load_symspell.cache_clear()
+                cache_dir = Path(td) / "keyboard-autocorrect"
+                self.assertIsNotNone(spell._load_symspell())
+                self.assertEqual(list(cache_dir.iterdir()), [])
+        finally:
+            spell._load_symspell.cache_clear()
 
 
 if __name__ == "__main__":
