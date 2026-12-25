@@ -12,7 +12,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from corrector.pipeline import DEFAULT_MODEL, RunStats, correct_text
+from corrector.config import (
+    DEFAULT_HOST,
+    DEFAULT_KEEP_ALIVE,
+    DEFAULT_MODEL,
+    DEFAULT_TIMEOUT,
+    load_config,
+    parse_keep_alive,
+    resolve_per_line,
+    validate_host,
+    validate_model,
+    validate_timeout,
+)
+from corrector.pipeline import RunStats, correct_text
 
 TEXT_MIME_ORDER = ("text/plain;charset=utf-8", "text/plain")
 MAX_PREVIEW_CHARS = 1500
@@ -365,6 +377,11 @@ def run_hotkey(
     preview: bool = True,
     auto: bool = False,
     per_line: bool = True,
+    host: str = DEFAULT_HOST,
+    timeout: float = DEFAULT_TIMEOUT,
+    keep_alive: str | int = DEFAULT_KEEP_ALIVE,
+    use_hints: bool = True,
+    protected_terms: frozenset[str] | None = None,
     run_fn: RunFn = subprocess.run,
     correct_fn: Callable[..., str] = correct_text,
     active_class_fn: Callable[[RunFn], str] = get_active_window_class,
@@ -398,7 +415,17 @@ def run_hotkey(
         notify_id = _notify(run_fn, "Fixing text…", expire_ms=4000)
 
     stats = RunStats()
-    corrected = correct_fn(original, model=model, per_line=per_line, stats=stats)
+    corrected = correct_fn(
+        original,
+        model=model,
+        host=host,
+        timeout=timeout,
+        keep_alive=keep_alive,
+        use_hints=use_hints,
+        per_line=per_line,
+        protected_terms=protected_terms,
+        stats=stats,
+    )
     elapsed = time.monotonic() - t0
 
     if corrected == original:
@@ -507,13 +534,26 @@ def _acquire_lock() -> object | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="KDE Wayland clipboard typo-correction hotkey.")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--config", default=None)
+    parser.add_argument("--no-user-config", action="store_true")
+    parser.add_argument("--model", default=None)
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--timeout", type=float, default=None)
+    parser.add_argument("--keep-alive", default=None)
     parser.add_argument(
         "--auto",
         action="store_true",
         help="Read PRIMARY selection and paste fix in place via ydotool.",
     )
-    parser.add_argument("--no-preview", action="store_true", help="Copy without kdialog preview.")
+    parser.add_argument(
+        "--preview", action=argparse.BooleanOptionalAction, default=None
+    )
+    parser.add_argument(
+        "--hints", action=argparse.BooleanOptionalAction, default=None
+    )
+    parser.add_argument(
+        "--per-line", action=argparse.BooleanOptionalAction, default=None
+    )
     parser.add_argument(
         "--paragraphs",
         action="store_true",
@@ -521,15 +561,31 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    cfg = load_config(args.config, no_user_config=args.no_user_config)
+    keep_alive: str | int = (
+        parse_keep_alive(args.keep_alive)
+        if args.keep_alive is not None
+        else cfg.keep_alive
+    )
+    per_line = resolve_per_line(cfg.per_line, args.per_line, args.paragraphs)
+    timeout = validate_timeout(args.timeout) if args.timeout is not None else cfg.timeout
+    host = validate_host(args.host) if args.host is not None else cfg.host
+    model = validate_model(args.model) if args.model is not None else cfg.model
+
     lock_fh = _acquire_lock()
     if lock_fh is None:
         return 0
     try:
         return run_hotkey(
-            model=args.model,
-            preview=not args.no_preview,
+            model=model,
+            host=host,
+            timeout=timeout,
+            keep_alive=keep_alive,
+            use_hints=args.hints if args.hints is not None else cfg.use_hints,
+            preview=args.preview if args.preview is not None else cfg.preview,
             auto=args.auto,
-            per_line=not args.paragraphs,
+            per_line=per_line,
+            protected_terms=cfg.protected_terms,
         )
     finally:
         lock_fh.close()

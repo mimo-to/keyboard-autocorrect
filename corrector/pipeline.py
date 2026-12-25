@@ -10,6 +10,18 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from corrector.config import (
+    DEFAULT_HOST,
+    DEFAULT_KEEP_ALIVE,
+    DEFAULT_MODEL,
+    DEFAULT_TIMEOUT,
+    load_config,
+    parse_keep_alive,
+    resolve_per_line,
+    validate_host,
+    validate_model,
+    validate_timeout,
+)
 from corrector.masking import (
     check_sanity,
     is_skippable_chunk,
@@ -18,27 +30,37 @@ from corrector.masking import (
     split_chunks,
     unmask_protected,
 )
-from corrector.spell import NEVER_TOUCH, build_hints, format_hints_block
+from corrector.spell import (
+    GENERIC_PROTECTED,
+    build_hints,
+    format_hints_block,
+    normalize_protected_terms,
+)
 
-DEFAULT_HOST = "http://127.0.0.1:11434"
-DEFAULT_MODEL = "qwen3:1.7b"
-DEFAULT_TIMEOUT = 10.0
-DEFAULT_KEEP_ALIVE: str | int = "5m"
 MAX_INPUT_CHARS = 8000
 MAX_CHUNKS = 50
 
-_PROTECTED_TERMS = ", ".join(sorted(NEVER_TOUCH | {"u", "marvel rivals"}))
 
-SYSTEM_PROMPT = (
-    "You fix typing errors only.\n"
-    "Rules:\n"
-    "- Output ONLY the corrected text, nothing else.\n"
-    "- Never answer questions, add commentary, or drop words/trailing question marks.\n"
-    "- Fix typos, transposed/missing/doubled letters, and obvious split or joined words.\n"
-    "- Keep all ⟦n⟧ placeholders exactly unchanged, same count and position.\n"
-    f"- Never change these words: {_PROTECTED_TERMS}.\n"
-    "- Keep line breaks and punctuation unchanged."
-)
+def build_system_prompt(protected_terms: frozenset[str] | None = None) -> str:
+    terms = (
+        GENERIC_PROTECTED
+        if protected_terms is None
+        else normalize_protected_terms(protected_terms)
+    )
+    protected = ", ".join(sorted(terms | {"u"}))
+    return (
+        "You fix typing errors only.\n"
+        "Rules:\n"
+        "- Output ONLY the corrected text, nothing else.\n"
+        "- Never answer questions, add commentary, or drop words/trailing question marks.\n"
+        "- Fix typos, transposed/missing/doubled letters, and obvious split or joined words.\n"
+        "- Keep all ⟦n⟧ placeholders exactly unchanged, same count and position.\n"
+        f"- Never change these words: {protected}.\n"
+        "- Keep line breaks and punctuation unchanged."
+    )
+
+
+SYSTEM_PROMPT = build_system_prompt(GENERIC_PROTECTED)
 
 _EDGE_WS_RE = re.compile(r"^(\s*)([\s\S]*?)(\s*)$")
 _MASK_IDX_RE = re.compile(r"⟦(\d+)⟧")
@@ -149,11 +171,12 @@ def ollama_generate(
     keep_alive: str | int = DEFAULT_KEEP_ALIVE,
     timeout: float = DEFAULT_TIMEOUT,
     hints: list[tuple[str, list[str]]] | None = None,
+    system_prompt: str = SYSTEM_PROMPT,
 ) -> tuple[str, str]:
     payload: dict = {
         "model": model,
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": build_user_message(chunk, hints)},
         ],
         "stream": False,
@@ -197,7 +220,13 @@ def correct_text(
     per_line: bool = True,
     generate_fn: GenerateFn | None = None,
     stats: RunStats | None = None,
+    protected_terms: frozenset[str] | None = None,
 ) -> str:
+    terms = (
+        GENERIC_PROTECTED
+        if protected_terms is None
+        else normalize_protected_terms(protected_terms)
+    )
     run_stats = stats if stats is not None else RunStats()
     if not text or not text.strip():
         return text
@@ -223,6 +252,7 @@ def correct_text(
         use_no_think = bool(disable_thinking) if disable_thinking is not None else True
         gen = generate_fn
 
+    system_prompt = build_system_prompt(terms) if gen is None else ""
     out_chunks: list[str] = []
     backend_down = False
     for chunk in chunks:
@@ -243,7 +273,7 @@ def correct_text(
             if gen is not None:
                 raw_cand, done_reason = gen(core, use_no_think)
             else:
-                hints = build_hints(core) if use_hints else []
+                hints = build_hints(core, protected_terms=terms) if use_hints else []
                 raw_cand, done_reason = ollama_generate(
                     core,
                     use_no_think,
@@ -252,6 +282,7 @@ def correct_text(
                     keep_alive=keep_alive,
                     timeout=timeout,
                     hints=hints,
+                    system_prompt=system_prompt,
                 )
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             run_stats.chunks_rejected += 1
@@ -286,30 +317,47 @@ def correct_text(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Local typo-correction pipeline.")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
-    parser.add_argument("--host", default=DEFAULT_HOST)
-    parser.add_argument("--keep-alive", default=str(DEFAULT_KEEP_ALIVE))
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
+    parser.add_argument("--config", default=None)
+    parser.add_argument("--no-user-config", action="store_true")
+    parser.add_argument("--model", default=None)
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--keep-alive", default=None)
+    parser.add_argument("--timeout", type=float, default=None)
     parser.add_argument(
         "--paragraphs",
         action="store_true",
         help="Chunk on blank lines instead of every newline.",
     )
-    parser.add_argument("--no-hints", action="store_true", help="Disable SymSpell hints.")
+    parser.add_argument(
+        "--per-line", action=argparse.BooleanOptionalAction, default=None
+    )
+    parser.add_argument(
+        "--hints", action=argparse.BooleanOptionalAction, default=None
+    )
     parser.add_argument("--stats", action="store_true", help="Print counts/reasons to stderr.")
     args = parser.parse_args()
 
-    keep_alive: str | int = int(args.keep_alive) if args.keep_alive.isdigit() else args.keep_alive
+    cfg = load_config(args.config, no_user_config=args.no_user_config)
+    keep_alive: str | int = (
+        parse_keep_alive(args.keep_alive)
+        if args.keep_alive is not None
+        else cfg.keep_alive
+    )
+    per_line = resolve_per_line(cfg.per_line, args.per_line, args.paragraphs)
+    timeout = validate_timeout(args.timeout) if args.timeout is not None else cfg.timeout
+    host = validate_host(args.host) if args.host is not None else cfg.host
+    model = validate_model(args.model) if args.model is not None else cfg.model
     stats = RunStats()
     raw = sys.stdin.read()
     out = correct_text(
         raw,
-        model=args.model,
-        host=args.host,
+        model=model,
+        host=host,
         keep_alive=keep_alive,
-        timeout=args.timeout,
-        use_hints=not args.no_hints,
-        per_line=not args.paragraphs,
+        timeout=timeout,
+        use_hints=args.hints if args.hints is not None else cfg.use_hints,
+        per_line=per_line,
+        protected_terms=cfg.protected_terms,
         stats=stats,
     )
     sys.stdout.write(out)

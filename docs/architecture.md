@@ -17,7 +17,7 @@ Local typo correction for KDE Plasma on Wayland: selection/clipboard text is mas
 ## SymSpell hints (`corrector/spell.py`)
 
 - Advisory only: `symspellpy 6.10.2`, `max_dictionary_edit_distance=2`, `prefix_length=7`, bundled `frequency_dictionary_en_82_765.txt`; pickle cache under `$XDG_CACHE_HOME/keyboard-autocorrect/` (`~/.cache` fallback), saved via temp file + `replace()`.
-- `NEVER_TOUCH` terms (slang, tech terms, dropped-apostrophe contractions) get no hints; tokens attached via `_`/`-`/`.` between alphanumerics are skipped by `_is_attached_token`.
+- `GENERIC_PROTECTED` terms (slang, tech terms, dropped-apostrophe contractions) get no hints; tokens attached via `_`/`-`/`.` between alphanumerics are skipped by `_is_attached_token`.
 - `build_hints()` uses `lookup(..., Verbosity.CLOSEST, max_edit_distance=2)`; for tokens of length >= 6, `word_segmentation` may add a joined-word split, ranked first only when `distance_sum <= 1` and `<= best_single_dist`, else appended last.
 - Hints are hedged: use a suggestion only if it clearly fits, otherwise fix properly or keep the original word (`format_hints_block()`).
 
@@ -42,11 +42,17 @@ Local typo correction for KDE Plasma on Wayland: selection/clipboard text is mas
 - Paste uses `ydotool key` evdev chords (`--key-delay 25`, physical `V`=47): GUI `Ctrl+V`, terminal classes `Ctrl+Shift+V`; settle `0.20s` before paste, `0.40s` after paste before restoring the backup.
 - Non-auto flow shows a `kdialog` preview (HTML-escaped, unified diff for multi-line text, truncated at 1500 chars); cancel copies nothing. A non-blocking `fcntl.flock` lockfile serializes runs, FD closed in `finally:`.
 
+## Config (`corrector/config.py`)
+
+- TOML at `$XDG_CONFIG_HOME/keyboard-autocorrect/config.toml` (`~/.config` fallback; empty/relative `XDG_CONFIG_HOME` ignored) plus `dictionary.txt` beside it; protected terms are normalized (strip/lowercase, no embedded newlines) and merged into `GENERIC_PROTECTED`. Keys: `host`, `model`, `timeout`, `keep_alive`, `use_hints`, `per_line`, `preview`, `extra_protected`.
+- CLI flags override config in both entrypoints: `--config`, `--no-user-config`, `--model`, `--host`, `--timeout`, `--keep-alive`, `--hints`/`--no-hints`, `--per-line`/`--no-per-line`, `--paragraphs` (plus hotkey-only `--preview`/`--no-preview`, `--auto`; pipeline-only `--stats`).
+
 ## Module map
 
-- `corrector/pipeline.py` — `correct_text()` entrypoint, Ollama client, stdin/stdout CLI (`--model/--host/--timeout/--paragraphs/--no-hints/--stats`).
+- `corrector/config.py` — TOML/dictionary loading and validation (`host`/`model`/`timeout`/`keep_alive`), `parse_keep_alive()`, `resolve_per_line()`.
+- `corrector/pipeline.py` — `correct_text()` entrypoint, Ollama client, stdin/stdout CLI (`--config/--no-user-config/--model/--host/--timeout/--keep-alive/--paragraphs/--per-line/--no-per-line/--hints/--no-hints/--stats`).
 - `corrector/masking.py` — protected-span masking, chunking, sanity gates.
-- `corrector/spell.py` — SymSpell loading/cache, `NEVER_TOUCH`, hint builder/formatter.
+- `corrector/spell.py` — SymSpell loading/cache, `GENERIC_PROTECTED`, hint builder/formatter.
 - `corrector/hotkey.py` — selection/clipboard capture, KWin probe, preview, `ydotool` paste, locking.
 - `corrector/__init__.py` — package marker.
 - `scripts/autocorrect-hotkey` — bash entry: `cd` to repo root, `exec .venv/bin/python -m corrector.hotkey "$@"`.

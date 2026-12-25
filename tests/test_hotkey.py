@@ -1,6 +1,12 @@
+import io
 import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from corrector import hotkey
 from corrector.hotkey import (
     PASTE_GUI_ARGS,
     PASTE_TERM_ARGS,
@@ -228,6 +234,134 @@ class HotkeyTest(unittest.TestCase):
         rc = run_hotkey(run_fn=fake_run, correct_fn=lambda text, **_: text)
         self.assertEqual(rc, 0)
         self.assertFalse(any(c[0] in ("kdialog", "wl-copy") for c in calls))
+
+    def test_run_hotkey_forwards_config_kwargs(self) -> None:
+        captured: dict = {}
+
+        def fake_run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
+            if cmd[:2] == ["wl-paste", "--list-types"]:
+                return _cp(0, "text/plain;charset=utf-8\n")
+            if cmd[0] == "wl-paste":
+                return _cp(0, "teh typo")
+            return _cp(0, "")
+
+        def fake_correct(text, **kwargs):
+            captured.update(kwargs)
+            return "the typo"
+
+        terms = frozenset({"customterm", "my phrase"})
+        rc = run_hotkey(
+            run_fn=fake_run,
+            correct_fn=fake_correct,
+            preview=False,
+            host="http://127.0.0.1:9999",
+            model="cfg-model",
+            timeout=3.5,
+            keep_alive=120,
+            use_hints=False,
+            per_line=False,
+            protected_terms=terms,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(captured["host"], "http://127.0.0.1:9999")
+        self.assertEqual(captured["model"], "cfg-model")
+        self.assertEqual(captured["timeout"], 3.5)
+        self.assertEqual(captured["keep_alive"], 120)
+        self.assertFalse(captured["use_hints"])
+        self.assertFalse(captured["per_line"])
+        self.assertEqual(captured["protected_terms"], terms)
+
+    def _run_main(self, argv: list[str]) -> tuple[int, dict]:
+        captured: dict = {}
+
+        def fake_run_hotkey(**kwargs):
+            captured.update(kwargs)
+            return 0
+
+        with (
+            mock.patch.object(sys, "argv", ["hotkey.py", *argv]),
+            mock.patch.object(hotkey, "_acquire_lock", lambda: io.StringIO("")),
+            mock.patch.object(hotkey, "run_hotkey", fake_run_hotkey),
+        ):
+            rc = hotkey.main()
+        return rc, captured
+
+    def test_main_loads_config_without_clobbering(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / "config.toml"
+            cfg_path.write_text(
+                'host = "http://127.0.0.1:9999"\nmodel = "cfg-model"\ntimeout = 4\n'
+                'keep_alive = 60\nuse_hints = false\nper_line = true\npreview = false\n'
+                'extra_protected = ["CustomTerm"]\n',
+                encoding="utf-8",
+            )
+            rc, captured = self._run_main(["--config", str(cfg_path)])
+            self.assertEqual(rc, 0)
+            self.assertEqual(captured["host"], "http://127.0.0.1:9999")
+            self.assertEqual(captured["model"], "cfg-model")
+            self.assertEqual(captured["timeout"], 4.0)
+            self.assertEqual(captured["keep_alive"], 60)
+            self.assertFalse(captured["use_hints"])
+            self.assertTrue(captured["per_line"])
+            self.assertFalse(captured["preview"])
+            self.assertIn("customterm", captured["protected_terms"])
+
+    def test_main_cli_overrides_config(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = Path(td) / "config.toml"
+            cfg_path.write_text(
+                'host = "http://127.0.0.1:9999"\nmodel = "cfg-model"\ntimeout = 4\n'
+                'keep_alive = 60\nuse_hints = false\nper_line = true\npreview = true\n',
+                encoding="utf-8",
+            )
+            _, captured = self._run_main(
+                [
+                    "--config", str(cfg_path),
+                    "--model", "cli-model",
+                    "--host", "http://127.0.0.1:1111",
+                    "--timeout", "1.5",
+                    "--keep-alive", "9m",
+                    "--hints",
+                    "--no-preview",
+                    "--paragraphs",
+                ]
+            )
+            self.assertEqual(captured["model"], "cli-model")
+            self.assertEqual(captured["host"], "http://127.0.0.1:1111")
+            self.assertEqual(captured["timeout"], 1.5)
+            self.assertEqual(captured["keep_alive"], "9m")
+            self.assertTrue(captured["use_hints"])
+            self.assertFalse(captured["preview"])
+            self.assertFalse(captured["per_line"])
+
+    def test_main_no_user_config_defaults(self) -> None:
+        _, captured = self._run_main(["--no-user-config", "--no-per-line", "--no-hints"])
+        self.assertEqual(captured["model"], hotkey.DEFAULT_MODEL)
+        self.assertEqual(captured["host"], hotkey.DEFAULT_HOST)
+        self.assertEqual(captured["timeout"], hotkey.DEFAULT_TIMEOUT)
+        self.assertEqual(captured["keep_alive"], hotkey.DEFAULT_KEEP_ALIVE)
+        self.assertFalse(captured["per_line"])
+        self.assertFalse(captured["use_hints"])
+        self.assertTrue(captured["preview"])
+        self.assertIn("nah", captured["protected_terms"])
+
+    def test_main_keep_alive_minus_one_passes_int(self) -> None:
+        _, captured = self._run_main(["--no-user-config", "--keep-alive", "-1"])
+        self.assertEqual(captured["keep_alive"], -1)
+
+    def test_main_invalid_cli_values_raise(self) -> None:
+        for argv in (
+            ["--no-user-config", "--timeout", "0"],
+            ["--no-user-config", "--timeout", "nan"],
+            ["--no-user-config", "--timeout", "inf"],
+            ["--no-user-config", "--host", "file:///etc/passwd"],
+            ["--no-user-config", "--host", "  "],
+            ["--no-user-config", "--model", "  "],
+            ["--no-user-config", "--keep-alive", "-2"],
+            ["--no-user-config", "--keep-alive", "  "],
+        ):
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                self._run_main(argv)
 
     def test_preview_truncates_and_escapes_html(self) -> None:
         long_text = "a" * 2000

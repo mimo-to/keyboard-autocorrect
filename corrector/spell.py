@@ -14,24 +14,34 @@ except ImportError:  # pragma: no cover - stdlib-only fallback
 _MASK_TOKEN_RE = re.compile(r"⟦\d+⟧")
 _WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)*")
 
-NEVER_TOUCH = frozenset(
+GENERIC_PROTECTED = frozenset(
     {
         # Slang and informal markers
         "nah", "ig", "wtf", "omg", "bruhh", "bruh", "cuz", "nd", "ppl", "idk",
         "pls", "thx", "tbh", "imo", "ok", "okay", "ur",
-        # Local tools, stack, and project jargon
-        "paru", "pacman", "herder", "opencode", "wordwrap", "kde", "kwin",
-        "wayland", "cachyos", "sysadmin", "dolphin", "deadlock", "gui",
-        "pdfs", "pdf", "ades", "ade", "git", "nlp", "cli", "llm", "ollama",
-        "gnome", "arch", "linux", "gpu", "cpu", "ram", "vram", "bios", "uefi",
-        "ghostty", "konsole", "vulkan", "pydantic", "zoxide", "stdout",
-        "uinput", "rsync", "socat", "krunner", "endeavouros", "figma",
+        # Generic computing, Linux, and KDE terms
+        "kde", "kwin", "wayland", "sysadmin", "dolphin", "gui",
+        "pdfs", "pdf", "git", "nlp", "cli", "llm", "ollama",
+        "gnome", "linux", "gpu", "cpu", "ram", "vram", "bios", "uefi",
+        "ghostty", "konsole", "vulkan", "stdout",
+        "uinput", "rsync", "socat",
         # Common apostrophe-dropped contractions (SymSpell suggests wrong words)
         "dont", "cant", "isnt", "wasnt", "werent", "didnt", "doesnt", "arent",
         "wont", "wouldnt", "couldnt", "shouldnt", "havent", "hasnt", "hadnt",
         "ive", "im", "youre", "thats", "theres", "whats", "lets", "theyre",
     }
 )
+
+
+def normalize_protected_terms(terms) -> frozenset[str]:
+    out: set[str] = set()
+    for term in terms:
+        if "\r" in term or "\n" in term:
+            raise ValueError("protected term must not contain newline")
+        cleaned = term.strip().lower()
+        if cleaned:
+            out.add(cleaned)
+    return frozenset(out)
 
 
 def is_available() -> bool:
@@ -91,7 +101,13 @@ def build_hints(
     max_hints: int = 15,
     max_candidates: int = 3,
     sym=None,
+    protected_terms: frozenset[str] | None = None,
 ) -> list[tuple[str, list[str]]]:
+    terms = (
+        GENERIC_PROTECTED
+        if protected_terms is None
+        else normalize_protected_terms(protected_terms)
+    )
     engine = sym if sym is not None else _load_symspell()
     if engine is None:
         return []
@@ -103,7 +119,7 @@ def build_hints(
         if len(tok) < 3 or "'" in tok or _is_attached_token(cleaned, match.start(), match.end()):
             continue
         low = tok.lower()
-        if low in seen or low in NEVER_TOUCH or low in engine.words:
+        if low in seen or low in terms or low in engine.words:
             continue
         seen.add(low)
         sugs = engine.lookup(
