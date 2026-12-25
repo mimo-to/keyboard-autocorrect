@@ -7,13 +7,16 @@ from pathlib import Path
 from unittest import mock
 
 from corrector import hotkey
+from corrector.config import Config, load_config
 from corrector.hotkey import (
     PASTE_GUI_ARGS,
     PASTE_TERM_ARGS,
     format_preview,
     is_terminal_class,
     pick_text_mime,
+    run_doctor,
     run_hotkey,
+    run_init,
 )
 
 
@@ -370,6 +373,268 @@ class HotkeyTest(unittest.TestCase):
         escaped = format_preview("if x < 5 & y > 2", "if x < 5 and y > 2")
         self.assertIn("&lt; 5 &amp; y &gt; 2", escaped)
         self.assertTrue(escaped.startswith("<html><body><pre>"))
+
+
+class DoctorInitTest(unittest.TestCase):
+    def test_run_doctor_all_ok(self) -> None:
+        buf = io.StringIO()
+        requested_urls: list[tuple[str, float]] = []
+
+        def fake_get(url: str, timeout: float) -> dict:
+            requested_urls.append((url, timeout))
+            return {"models": [{"name": "qwen3:1.7b", "model": "qwen3:1.7b"}]}
+
+        rc = run_doctor(
+            no_user_config=True,
+            which_fn=lambda name: f"/usr/bin/{name}",
+            socket_check_fn=lambda _path: True,
+            http_get_fn=fake_get,
+            out=buf,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(requested_urls), 1)
+        self.assertEqual(requested_urls[0][0], "http://127.0.0.1:11434/api/tags")
+        output = buf.getvalue()
+        self.assertIn("[OK]", output)
+        self.assertNotIn("[FAIL]", output)
+        for name in (
+            "config",
+            "wl-paste",
+            "wl-copy",
+            "ydotool",
+            "ydotool_socket",
+            "qdbus6",
+            "journalctl",
+            "kdialog",
+            "notify-send",
+            "ollama",
+            "model",
+        ):
+            self.assertIn(name, output)
+
+    def test_run_doctor_reports_missing_binary_and_socket(self) -> None:
+        buf = io.StringIO()
+        seen_sock: list[Path] = []
+
+        def fake_sock(path: Path) -> bool:
+            seen_sock.append(path)
+            return False
+
+        with mock.patch.dict(
+            "os.environ", {"YDOTOOL_SOCKET": "/tmp/custom-ydotool.sock"}, clear=False
+        ):
+            rc = run_doctor(
+                no_user_config=True,
+                which_fn=lambda name: None if name == "ydotool" else f"/usr/bin/{name}",
+                socket_check_fn=fake_sock,
+                http_get_fn=lambda _url, _t: {"models": [{"name": "qwen3:1.7b"}]},
+                out=buf,
+            )
+        self.assertEqual(rc, 1)
+        self.assertEqual(seen_sock, [Path("/tmp/custom-ydotool.sock")])
+        output = buf.getvalue()
+        self.assertIn("[FAIL] ydotool: not found in PATH", output)
+        self.assertIn("[FAIL] ydotool_socket: /tmp/custom-ydotool.sock (missing or not a socket)", output)
+        self.assertIn("[OK] ollama:", output)
+
+    def test_run_doctor_handles_ollama_down(self) -> None:
+        buf = io.StringIO()
+
+        def fail_get(_url: str, _t: float) -> dict:
+            raise OSError("connection refused")
+
+        rc = run_doctor(
+            no_user_config=True,
+            which_fn=lambda name: f"/usr/bin/{name}",
+            socket_check_fn=lambda _path: True,
+            http_get_fn=fail_get,
+            out=buf,
+        )
+        self.assertEqual(rc, 1)
+        output = buf.getvalue()
+        self.assertIn("[FAIL] ollama:", output)
+        self.assertIn("connection refused", output)
+        self.assertNotIn("[FAIL] model:", output)
+
+    def test_run_doctor_reports_missing_model_and_matches_latest(self) -> None:
+        buf = io.StringIO()
+        rc = run_doctor(
+            no_user_config=True,
+            model="other:3b",
+            which_fn=lambda name: f"/usr/bin/{name}",
+            socket_check_fn=lambda _path: True,
+            http_get_fn=lambda _url, _t: {"models": [{"name": "qwen3:1.7b"}]},
+            out=buf,
+        )
+        self.assertEqual(rc, 1)
+        output = buf.getvalue()
+        self.assertIn("[OK] ollama:", output)
+        self.assertIn("[FAIL] model: other:3b missing; run: ollama pull other:3b", output)
+
+        buf2 = io.StringIO()
+        rc2 = run_doctor(
+            no_user_config=True,
+            model="llama3",
+            which_fn=lambda name: f"/usr/bin/{name}",
+            socket_check_fn=lambda _path: True,
+            http_get_fn=lambda _url, _t: {"models": [{"name": "llama3:latest"}]},
+            out=buf2,
+        )
+        self.assertEqual(rc2, 0)
+        self.assertIn("[OK] model: llama3", buf2.getvalue())
+
+        buf3 = io.StringIO()
+        rc3 = run_doctor(
+            no_user_config=True,
+            model="localhost:5000/org/model",
+            which_fn=lambda name: f"/usr/bin/{name}",
+            socket_check_fn=lambda _path: True,
+            http_get_fn=lambda _url, _t: {"models": [{"name": "localhost:5000/org/model:latest"}]},
+            out=buf3,
+        )
+        self.assertEqual(rc3, 0)
+        self.assertIn("[OK] model: localhost:5000/org/model", buf3.getvalue())
+
+        buf4 = io.StringIO()
+        rc4 = run_doctor(
+            no_user_config=True,
+            timeout=-1.0,
+            which_fn=lambda name: f"/usr/bin/{name}",
+            socket_check_fn=lambda _path: True,
+            http_get_fn=lambda _url, _t: [],
+            out=buf4,
+        )
+        self.assertEqual(rc4, 1)
+        out4 = buf4.getvalue()
+        self.assertIn("[FAIL] timeout:", out4)
+        self.assertIn("[FAIL] model:", out4)
+
+    def test_run_doctor_reports_invalid_config_and_continues(self) -> None:
+        buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as td:
+            bad = Path(td) / "config.toml"
+            bad.write_text("timeout = [unclosed\n", encoding="utf-8")
+            rc = run_doctor(
+                config_path=bad,
+                which_fn=lambda name: f"/usr/bin/{name}",
+                socket_check_fn=lambda _path: True,
+                http_get_fn=lambda _url, _t: {"models": [{"name": "qwen3:1.7b"}]},
+                out=buf,
+            )
+        self.assertEqual(rc, 1)
+        output = buf.getvalue()
+        self.assertIn("[FAIL] config:", output)
+        self.assertIn("[OK] wl-paste:", output)
+        self.assertIn("[OK] ollama:", output)
+
+    def test_run_doctor_invalid_host_override_skips_probe(self) -> None:
+        buf = io.StringIO()
+        called = False
+
+        def fake_get(_url: str, _t: float) -> dict:
+            nonlocal called
+            called = True
+            return {"models": []}
+
+        rc = run_doctor(
+            no_user_config=True,
+            host="file:///etc/passwd",
+            model="  ",
+            which_fn=lambda name: f"/usr/bin/{name}",
+            socket_check_fn=lambda _path: True,
+            http_get_fn=fake_get,
+            out=buf,
+        )
+        self.assertEqual(rc, 1)
+        self.assertFalse(called)
+        output = buf.getvalue()
+        self.assertIn("[FAIL] host:", output)
+        self.assertIn("[FAIL] model:", output)
+
+    def test_run_init_creates_templates_without_overwriting(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "keyboard-autocorrect"
+            buf = io.StringIO()
+            rc = run_init(target_dir=target, out=buf)
+            self.assertEqual(rc, 0)
+            cfg_file = target / "config.toml"
+            dict_file = target / "dictionary.txt"
+            desktop_file = target / "keyboard-autocorrect.desktop"
+            self.assertTrue(cfg_file.is_file())
+            self.assertTrue(dict_file.is_file())
+            self.assertTrue(desktop_file.is_file())
+            self.assertEqual(load_config(cfg_file), Config())
+            desktop_text = desktop_file.read_text(encoding="utf-8")
+            self.assertIn("[Desktop Entry]", desktop_text)
+            self.assertIn("autocorrect-hotkey --auto", desktop_text)
+
+            cfg_file.write_text('model = "custom:1b"\n', encoding="utf-8")
+            buf2 = io.StringIO()
+            rc2 = run_init(target_dir=target, out=buf2)
+            self.assertEqual(rc2, 0)
+            self.assertEqual(cfg_file.read_text(encoding="utf-8"), 'model = "custom:1b"\n')
+            self.assertIn("[SKIP]", buf2.getvalue())
+
+            blocker = Path(td) / "not-a-dir"
+            blocker.write_text("file", encoding="utf-8")
+            buf3 = io.StringIO()
+            rc3 = run_init(target_dir=blocker, out=buf3)
+            self.assertEqual(rc3, 1)
+            self.assertIn("[FAIL]", buf3.getvalue())
+
+    def test_main_dispatches_doctor_and_init_without_lock(self) -> None:
+        doctor_calls: list[dict] = []
+        init_calls: int = 0
+
+        def fake_doctor(**kwargs) -> int:
+            doctor_calls.append(kwargs)
+            return 1
+
+        def fake_init(**kwargs) -> int:
+            nonlocal init_calls
+            init_calls += 1
+            return 0
+
+        def fail_lock():
+            raise AssertionError("lock should not be acquired")
+
+        with (
+            mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "hotkey.py",
+                    "--doctor",
+                    "--no-user-config",
+                    "--host",
+                    "http://127.0.0.1:9999",
+                    "--model",
+                    "demo:1b",
+                    "--timeout",
+                    "2.5",
+                ],
+            ),
+            mock.patch.object(hotkey, "_acquire_lock", fail_lock),
+            mock.patch.object(hotkey, "run_doctor", fake_doctor),
+            mock.patch.object(hotkey, "run_init", fake_init),
+        ):
+            self.assertEqual(hotkey.main(), 1)
+
+        self.assertEqual(len(doctor_calls), 1)
+        self.assertTrue(doctor_calls[0]["no_user_config"])
+        self.assertEqual(doctor_calls[0]["host"], "http://127.0.0.1:9999")
+        self.assertEqual(doctor_calls[0]["model"], "demo:1b")
+        self.assertEqual(doctor_calls[0]["timeout"], 2.5)
+        self.assertEqual(init_calls, 0)
+
+        with (
+            mock.patch.object(sys, "argv", ["hotkey.py", "--init"]),
+            mock.patch.object(hotkey, "_acquire_lock", fail_lock),
+            mock.patch.object(hotkey, "run_doctor", fake_doctor),
+            mock.patch.object(hotkey, "run_init", fake_init),
+        ):
+            self.assertEqual(hotkey.main(), 0)
+        self.assertEqual(init_calls, 1)
 
 
 if __name__ == "__main__":

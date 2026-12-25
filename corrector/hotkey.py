@@ -3,20 +3,28 @@ import argparse
 import difflib
 import fcntl
 import html
+import http.client
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 
 from corrector.config import (
     DEFAULT_HOST,
     DEFAULT_KEEP_ALIVE,
     DEFAULT_MODEL,
     DEFAULT_TIMEOUT,
+    Config,
+    config_dir,
     load_config,
     parse_keep_alive,
     resolve_per_line,
@@ -354,8 +362,8 @@ def _send_paste_chord(
 ) -> bool:
     cmd = PASTE_TERM_ARGS if is_terminal else PASTE_GUI_ARGS
     env = os.environ.copy()
-    runtime = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    env.setdefault("YDOTOOL_SOCKET", f"{runtime}/.ydotool_socket")
+    if not env.get("YDOTOOL_SOCKET"):
+        env["YDOTOOL_SOCKET"] = str(_ydotool_socket_path())
     try:
         res = run_fn(
             cmd,
@@ -520,6 +528,205 @@ def run_hotkey(
     return 0
 
 
+REQUIRED_BINARIES = (
+    "wl-paste",
+    "wl-copy",
+    "ydotool",
+    "qdbus6",
+    "journalctl",
+    "kdialog",
+    "notify-send",
+)
+DOCTOR_HTTP_TIMEOUT_CAP = 5.0
+
+
+def _ydotool_socket_path() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return Path(os.environ.get("YDOTOOL_SOCKET") or f"{runtime}/.ydotool_socket")
+
+
+def _is_socket_path(path: Path) -> bool:
+    try:
+        return path.is_socket()
+    except OSError:
+        return False
+
+
+def _get_json(url: str, timeout: float) -> dict:
+    with urllib.request.urlopen(url, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _model_present(models: list, target: str) -> bool:
+    has_tag = ":" in target.rsplit("/", 1)[-1]
+    candidates = {target} if has_tag else {target, f"{target}:latest"}
+    for entry in models:
+        if isinstance(entry, dict):
+            for key in ("name", "model"):
+                if entry.get(key) in candidates:
+                    return True
+    return False
+
+
+def run_doctor(
+    *,
+    config_path: str | Path | None = None,
+    no_user_config: bool = False,
+    host: str | None = None,
+    model: str | None = None,
+    timeout: float | None = None,
+    which_fn: Callable[[str], str | None] = shutil.which,
+    socket_check_fn: Callable[[Path], bool] = _is_socket_path,
+    http_get_fn: Callable[[str, float], dict] = _get_json,
+    out: TextIO | None = None,
+) -> int:
+    stream = sys.stdout if out is None else out
+    ok_all = True
+
+    def report(name: str, ok: bool, detail: str) -> None:
+        nonlocal ok_all
+        if not ok:
+            ok_all = False
+        label = "OK" if ok else "FAIL"
+        stream.write(f"[{label}] {name}: {detail}\n")
+
+    try:
+        cfg = load_config(config_path, no_user_config=no_user_config)
+    except (ValueError, OSError) as exc:
+        cfg = Config()
+        report("config", False, str(exc))
+    else:
+        report("config", True, "defaults" if no_user_config else "ok")
+
+    resolved_host: str | None = cfg.host
+    resolved_model: str | None = cfg.model
+    resolved_timeout = cfg.timeout
+    if host is not None:
+        try:
+            resolved_host = validate_host(host)
+        except ValueError as exc:
+            resolved_host = None
+            report("host", False, str(exc))
+    if model is not None:
+        try:
+            resolved_model = validate_model(model)
+        except ValueError as exc:
+            resolved_model = None
+            report("model", False, str(exc))
+    if timeout is not None:
+        try:
+            resolved_timeout = validate_timeout(timeout)
+        except ValueError as exc:
+            report("timeout", False, str(exc))
+
+    for binary in REQUIRED_BINARIES:
+        found = which_fn(binary)
+        report(binary, bool(found), found or "not found in PATH")
+
+    sock = _ydotool_socket_path()
+    sock_ok = socket_check_fn(sock)
+    report("ydotool_socket", sock_ok, str(sock) if sock_ok else f"{sock} (missing or not a socket)")
+
+    if resolved_host is None:
+        return 1
+    tags_url = f"{resolved_host.rstrip('/')}/api/tags"
+    try:
+        data = http_get_fn(tags_url, min(resolved_timeout, DOCTOR_HTTP_TIMEOUT_CAP))
+    except (
+        urllib.error.URLError,
+        http.client.HTTPException,
+        TimeoutError,
+        OSError,
+        ValueError,
+    ) as exc:
+        report("ollama", False, f"unreachable at {resolved_host} ({exc})")
+    else:
+        report("ollama", True, resolved_host)
+        if resolved_model is not None:
+            models = data.get("models") if isinstance(data, dict) else None
+            found_model = isinstance(models, list) and _model_present(models, resolved_model)
+            report(
+                "model",
+                found_model,
+                resolved_model
+                if found_model
+                else f"{resolved_model} missing; run: ollama pull {resolved_model}",
+            )
+    return 0 if ok_all else 1
+
+
+EXAMPLE_CONFIG_TOML = f"""\
+# keyboard-autocorrect configuration
+# Uncomment lines to override defaults.
+
+# host = "{DEFAULT_HOST}"
+# model = "{DEFAULT_MODEL}"
+# timeout = {DEFAULT_TIMEOUT}
+# keep_alive = "{DEFAULT_KEEP_ALIVE}"
+# use_hints = true
+# per_line = true
+# preview = true
+# extra_protected = ["myproject", "my product"]
+"""
+
+EXAMPLE_DICTIONARY_TXT = """\
+# Extra terms never to alter (one term or phrase per line, case-insensitive).
+# Lines starting with # are ignored.
+# Multi-word phrases are passed to the system prompt; single words also
+# suppress SymSpell hint suggestions.
+#
+# myproject
+# my product
+"""
+
+EXAMPLE_DESKTOP_ENTRY = """\
+# Optional KDE shortcut launcher template.
+# Copy to ~/.local/share/applications/ or bind the Exec command directly
+# in System Settings -> Keyboard -> Shortcuts.
+# For source checkouts, replace Exec with:
+#   /path/to/keyboard-autocorrect/scripts/autocorrect-hotkey --auto
+[Desktop Entry]
+Type=Application
+Name=Keyboard Autocorrect
+Exec=autocorrect-hotkey --auto
+Terminal=false
+NoDisplay=true
+"""
+
+
+def run_init(
+    *,
+    target_dir: Path | None = None,
+    out: TextIO | None = None,
+) -> int:
+    stream = sys.stdout if out is None else out
+    base = config_dir() if target_dir is None else target_dir
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        stream.write(f"[FAIL] {base}: {exc}\n")
+        return 1
+    templates = (
+        ("config.toml", EXAMPLE_CONFIG_TOML),
+        ("dictionary.txt", EXAMPLE_DICTIONARY_TXT),
+        ("keyboard-autocorrect.desktop", EXAMPLE_DESKTOP_ENTRY),
+    )
+    ok_all = True
+    for filename, content in templates:
+        path = base / filename
+        try:
+            with path.open("x", encoding="utf-8") as fh:
+                fh.write(content)
+        except FileExistsError:
+            stream.write(f"[SKIP] {path} (already exists)\n")
+        except OSError as exc:
+            ok_all = False
+            stream.write(f"[FAIL] {path}: {exc}\n")
+        else:
+            stream.write(f"[CREATE] {path}\n")
+    return 0 if ok_all else 1
+
+
 def _acquire_lock() -> object | None:
     runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
     lock_path = Path(runtime) / "keyboard-autocorrect.lock"
@@ -559,7 +766,29 @@ def main() -> int:
         action="store_true",
         help="Chunk on blank lines instead of every newline.",
     )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--doctor",
+        action="store_true",
+        help="Check required binaries, ydotool socket, config, and Ollama model.",
+    )
+    mode.add_argument(
+        "--init",
+        action="store_true",
+        help="Write example config.toml, dictionary.txt, and .desktop snippet without overwriting.",
+    )
     args = parser.parse_args()
+
+    if args.doctor:
+        return run_doctor(
+            config_path=args.config,
+            no_user_config=args.no_user_config,
+            host=args.host,
+            model=args.model,
+            timeout=args.timeout,
+        )
+    if args.init:
+        return run_init()
 
     cfg = load_config(args.config, no_user_config=args.no_user_config)
     keep_alive: str | int = (

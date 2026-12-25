@@ -34,7 +34,14 @@ For source checkouts, `scripts/autocorrect-hotkey` runs `.venv/bin/python -m cor
 
 ## Usage
 
-Start Ollama locally (`ollama serve`), then either pipe text:
+Start Ollama locally (`ollama serve`), then optionally initialize config templates and check dependencies:
+
+```bash
+.venv/bin/autocorrect-hotkey --init     # writes example config.toml, dictionary.txt, .desktop snippet (non-destructive)
+.venv/bin/autocorrect-hotkey --doctor   # checks required binaries, ydotool socket, config, Ollama, and model
+```
+
+Then either pipe text:
 
 ```bash
 printf 'teh quick brown fox\n' | .venv/bin/autocorrect-pipe --stats
