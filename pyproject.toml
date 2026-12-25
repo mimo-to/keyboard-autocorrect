@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "keyboard-autocorrect"
+version = "0.1.0"
+description = "Local typo-correction pipeline and Wayland hotkey wrapper powered by SymSpell and Ollama."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["symspellpy>=6.10.2"]
+
+[project.scripts]
+autocorrect-pipe = "corrector.pipeline:main"
+autocorrect-hotkey = "corrector.hotkey:main"
+
+[tool.setuptools.packages.find]
+include = ["corrector*"]
